@@ -13,6 +13,7 @@ import type {
 } from "../game/types";
 import { FlatSegment } from "./props/FlatSegment";
 import { Flyover } from "./props/Flyover";
+import { DownhillSegment } from "./props/DownhillSegment";
 import { MudPit } from "./props/MudPit";
 import { Planks } from "./props/Planks";
 import { SandPit } from "./props/SandPit";
@@ -30,7 +31,9 @@ const SURFACE_LABELS: Record<SurfaceId, string> = {
   rock: "TECHNICAL",
   snow: "PACKED SNOW",
   ice: "ICE PATCH",
+  tarmac: "TARMAC",
 };
+const MAX_FINISH_ELEVATION_DRIFT = 12;
 
 export class CourseBuilder {
   readonly zones: TerrainZone[] = [];
@@ -38,6 +41,8 @@ export class CourseBuilder {
   readonly checkpoints: Checkpoint[];
   readonly collectibles: Collectible[];
   readonly finishX: number;
+  readonly endY: number;
+  readonly elevationDelta: number;
   readonly theme: RaceThemeId;
   readonly name: string;
   private readonly groundBodies: MatterBody[] = [];
@@ -57,6 +62,8 @@ export class CourseBuilder {
     }
 
     this.finishX = currentX;
+    this.endY = currentY;
+    this.elevationDelta = currentY - blueprint.startY;
     this.checkpoints = (blueprint.checkpoints ?? []).map((checkpoint) => ({
       id: checkpoint.id,
       x: blueprint.startX + checkpoint.distance,
@@ -81,6 +88,11 @@ export class CourseBuilder {
       });
     }
     if (this.zones.length === 0) throw new Error(`Course "${blueprint.name}" must define at least one segment.`);
+    if (Math.abs(this.elevationDelta) > MAX_FINISH_ELEVATION_DRIFT) {
+      throw new Error(
+        `Course "${blueprint.name}" ends ${this.elevationDelta.toFixed(1)}px from its start elevation; add a balancing descent or climb.`,
+      );
+    }
     this.validateSeams();
   }
 
@@ -178,6 +190,8 @@ export class CourseBuilder {
         });
       case "profile":
         return SlopeSegment(startX, startY, segment);
+      case "downhill":
+        return DownhillSegment(startX, startY, segment);
       case "mud":
         return MudPit(startX, startY, segment);
       case "sand":

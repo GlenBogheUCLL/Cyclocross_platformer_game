@@ -28,13 +28,11 @@ export class Renderer {
     const ctx = this.context;
     const width = game.width;
     const height = game.height;
-    const verticalOffset = game.verticalOffset;
-
     this.drawSky(game);
     this.drawParallax(game);
 
     ctx.save();
-    ctx.translate(-game.cameraX, verticalOffset);
+    ctx.translate(-game.cameraX, -game.cameraY);
     this.drawCourse(game.zones, width, game.cameraX, game.theme);
     this.drawCourseDetails(game.zones, game.cameraX, width);
     this.drawCheckpoints(game);

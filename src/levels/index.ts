@@ -1,6 +1,10 @@
 import type { RaceThemeId } from "../game/types";
 import type { CourseBlueprint } from "../world/blueprint";
+import { BERINGEN_MINE_CROSS } from "./beringenMineCross";
 import { GAVERE_MUDBURG } from "./gavereMudburg";
+import { HOF_STADE_BEACH } from "./hofStadeBeach";
+import { KOK_SIDE_DUNES } from "./kokSideDunes";
+import { KOPPEN_HILL_CROSS } from "./koppenHillCross";
 import { NIGHT_GEM_CROSS } from "./nightGemCross";
 import { VAL_DI_COLD } from "./valDiCold";
 import { ZON_HOVEN_BOWL } from "./zonHovenBowl";
@@ -53,5 +57,41 @@ export const COURSES: readonly CourseDefinition[] = [
     description: "A fast floodlit rhythm course with clean barrier hops and two wooden flyovers.",
     targetTime: 55,
     blueprint: NIGHT_GEM_CROSS,
+  },
+  {
+    id: "koppen-hill-cross",
+    name: "Koppen-Hill Cross",
+    theme: "MUD",
+    difficulty: "Hard",
+    description: "Grind up the gravel wall and staircase, then recover on the long descent.",
+    targetTime: 73,
+    blueprint: KOPPEN_HILL_CROSS,
+  },
+  {
+    id: "kok-side-dunes",
+    name: "Kok-Side Dunes",
+    theme: "SAND",
+    difficulty: "Hard",
+    description: "Three rolling sand dunes split by fast grassy recovery stretches.",
+    targetTime: 70,
+    blueprint: KOK_SIDE_DUNES,
+  },
+  {
+    id: "beringen-mine-cross",
+    name: "Beringen Mine-Cross",
+    theme: "HARDPACK",
+    difficulty: "Medium-Hard",
+    description: "Climb the slag heaps, thread two flyovers, and bomb down the gravel descent.",
+    targetTime: 66,
+    blueprint: BERINGEN_MINE_CROSS,
+  },
+  {
+    id: "hof-stade-beach",
+    name: "Hof-Stade Beach",
+    theme: "SAND",
+    difficulty: "Easy-Medium",
+    description: "A quick park loop, rhythmic planks, and a long lakeside beach sand section.",
+    targetTime: 64,
+    blueprint: HOF_STADE_BEACH,
   },
 ];

@@ -1,5 +1,7 @@
 export { FlatSegment } from "./FlatSegment";
 export type { FlatSegmentOptions } from "./FlatSegment";
+export { DownhillSegment } from "./DownhillSegment";
+export type { DownhillSegmentOptions } from "./DownhillSegment";
 export { Flyover } from "./Flyover";
 export type { FlyoverOptions } from "./Flyover";
 export { MudPit } from "./MudPit";

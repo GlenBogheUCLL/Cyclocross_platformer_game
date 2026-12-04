@@ -9,10 +9,11 @@ export type SurfaceId =
   | "wood"
   | "rock"
   | "snow"
-  | "ice";
+  | "ice"
+  | "tarmac";
 export type RiderMode = "riding" | "running";
 export type RacePhase = "home" | "countdown" | "racing" | "paused" | "crashed" | "finished";
-export type RaceThemeId = "MUD" | "SAND" | "SNOW" | "NIGHT_HARDPACK";
+export type RaceThemeId = "MUD" | "SAND" | "SNOW" | "NIGHT_HARDPACK" | "HARDPACK";
 
 export interface SurfaceDefinition {
   id: SurfaceId;
@@ -105,7 +106,7 @@ export interface GameSnapshot {
   width: number;
   height: number;
   cameraX: number;
-  verticalOffset: number;
+  cameraY: number;
   phase: RacePhase;
   mode: RiderMode;
   bike: BikeState;

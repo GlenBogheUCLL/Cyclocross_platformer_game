@@ -18,6 +18,7 @@ const THEME_LABELS: Record<RaceThemeId, string> = {
   SAND: "SAND",
   SNOW: "SNOW",
   NIGHT_HARDPACK: "NIGHT",
+  HARDPACK: "HARDPACK",
 };
 
 function required<T extends Element>(selector: string): T {
@@ -97,6 +98,7 @@ export class Game {
   private countdown = 0;
   private accumulator = 0;
   private cameraX = 0;
+  private cameraY = 0;
   private width = 1280;
   private height = 720;
   private lastFrame = 0;
@@ -123,6 +125,7 @@ export class Game {
     this.renderCourseCards();
     this.updateCourseLabel();
     this.resize();
+    this.cameraY = this.physics.riderY - this.height * PHYSICS_CONFIG.camera.riderScreenYFraction;
     window.addEventListener("resize", this.resize);
     window.addEventListener("mudline:pause", this.pauseFromEvent);
     this.setOverlayVisibility();
@@ -228,7 +231,9 @@ export class Game {
         );
       }
       if (input.hopReleased && this.hopCharging) {
-        this.physics.hop(this.hopCharge);
+        if (this.physics.hop(this.hopCharge)) {
+          this.rider.spendStamina(PHYSICS_CONFIG.stamina.hopCost);
+        }
         this.hopCharging = false;
       }
     }
@@ -368,8 +373,21 @@ export class Game {
   }
 
   private updateCamera(): void {
-    const target = clamp(this.physics.riderX - this.width * 0.34, 0, this.course.finishX - this.width * 0.67);
-    this.cameraX += (target - this.cameraX) * 0.12;
+    const config = PHYSICS_CONFIG.camera;
+    const riderX = this.physics.riderX;
+    const targetX = clamp(
+      riderX - this.width * config.horizontalFollowFraction,
+      0,
+      this.course.finishX - this.width * config.horizontalFinishPaddingFraction,
+    );
+    const slope = this.course.slopeAt(riderX);
+    const lookAhead = Math.sin(slope) * config.verticalLookAheadPixels;
+    const targetY =
+      this.physics.riderY -
+      this.height * config.riderScreenYFraction +
+      lookAhead;
+    this.cameraX += (targetX - this.cameraX) * config.followSmoothing;
+    this.cameraY += (targetY - this.cameraY) * config.followSmoothing;
   }
 
   private render(): void {
@@ -379,7 +397,7 @@ export class Game {
       width: this.width,
       height: this.height,
       cameraX: this.cameraX,
-      verticalOffset: this.height * 0.72 - 540,
+      cameraY: this.cameraY,
       phase: this.phase,
       mode: this.physics.riderMode,
       bike: this.physics.bikeState,
@@ -421,6 +439,7 @@ export class Game {
     this.ui.speedFill.style.width =
       `${clamp(kmh / PHYSICS_CONFIG.bike.maxDownhillSpeedKmh, 0, 1) * 100}%`;
     const staminaPercent = Math.round(this.rider.stamina);
+    const staminaRate = Math.round(this.rider.staminaRate);
     this.ui.staminaValue.textContent = `${staminaPercent}%`;
     this.ui.staminaFill.style.width = `${staminaPercent}%`;
     this.ui.staminaCard.setAttribute("aria-valuenow", String(staminaPercent));
@@ -429,13 +448,19 @@ export class Game {
       : `${staminaPercent}% stamina`;
     this.ui.staminaCard.setAttribute(
       "aria-valuetext",
-      bogged ? `${staminaText}; bogged down, running is faster` : staminaText,
+      `${staminaText}; ${staminaRate > 0 ? "recovering" : staminaRate < 0 ? "effort" : "steady"} ${Math.abs(staminaRate)} per second${bogged ? "; running is faster while bogged" : ""}`,
     );
     this.ui.staminaStatus.textContent = this.rider.sprintLockedUntilRecovery
       ? `RECOVER TO ${PHYSICS_CONFIG.stamina.sprintRecoveryThreshold}%`
-      : staminaPercent <= PHYSICS_CONFIG.stamina.sprintRecoveryThreshold
-        ? "LOW"
-        : "READY";
+      : staminaRate < 0
+        ? `EFFORT ${staminaRate}/S`
+        : staminaRate >= PHYSICS_CONFIG.stamina.fastRecoveryPerSecond
+          ? `RECOVER +${staminaRate}/S`
+          : staminaRate > 0
+            ? `CRUISE +${staminaRate}/S`
+            : staminaPercent <= PHYSICS_CONFIG.stamina.sprintRecoveryThreshold
+              ? "LOW"
+              : "READY";
     this.ui.staminaCard.classList.toggle("stamina-low", staminaPercent <= 25 && staminaPercent > 0);
     this.ui.staminaCard.classList.toggle("stamina-empty", staminaPercent === 0);
     this.ui.staminaCard.classList.toggle("stamina-bogged", bogged);
@@ -572,6 +597,9 @@ export class Game {
     this.countdown = 3;
     this.accumulator = 0;
     this.cameraX = 0;
+    const cameraConfig = PHYSICS_CONFIG.camera;
+    this.cameraY =
+      this.physics.riderY - this.height * cameraConfig.riderScreenYFraction;
     this.lastCheckpoint = this.course.checkpoints[0]!;
     this.checkpointIndex = 0;
     this.airStyle = 0;

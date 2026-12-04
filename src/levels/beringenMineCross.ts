@@ -1,0 +1,62 @@
+import type { CourseBlueprint } from "../world/blueprint";
+
+export const BERINGEN_MINE_CROSS: CourseBlueprint = {
+  name: "Beringen Mine-Cross",
+  theme: "HARDPACK",
+  startX: 0,
+  startY: 530,
+  segments: [
+    { type: "flat", id: "beringen-start", label: "THE MINE ROAD", length: 800, surfaceOverride: "hardpack" },
+    {
+      type: "profile",
+      id: "beringen-first-climb",
+      label: "THE SLAG-HEAP CLIMB",
+      surface: "rock",
+      length: 1400,
+      rise: -230,
+      profile: [{ distance: 380, rise: -54 }, { distance: 900, rise: -150 }],
+    },
+    {
+      type: "sand",
+      id: "beringen-sand-corner",
+      label: "THE SAND CUT",
+      length: 550,
+      intensity: 0.45,
+      profile: [{ distance: 180, rise: 10 }, { distance: 380, rise: -8 }, { distance: 550, rise: 0 }],
+    },
+    { type: "flyover", id: "beringen-flyover-one", rampLength: 260, height: 120, deckLength: 360 },
+    {
+      type: "profile",
+      id: "beringen-second-climb",
+      label: "THE UPPER SPOIL HEAP",
+      surface: "rock",
+      length: 900,
+      rise: -160,
+      profile: [{ distance: 300, rise: -52 }, { distance: 650, rise: -118 }],
+    },
+    { type: "flyover", id: "beringen-flyover-two", rampLength: 300, height: 150, deckLength: 400 },
+    {
+      type: "mud",
+      id: "beringen-mud-corner",
+      label: "THE MINE-SHAFT MUD",
+      length: 600,
+      intensity: 0.35,
+      profile: [{ distance: 240, rise: 12 }, { distance: 420, rise: -4 }, { distance: 600, rise: 0 }],
+    },
+    { type: "downhill", id: "beringen-fast-descent", label: "THE SPOIL-HEAP DESCENT", length: 1600, dropHeight: 390, surface: "rock" },
+    {
+      type: "profile",
+      id: "beringen-rollers",
+      label: "THE MINE ROLLERS",
+      surface: "rock",
+      length: 1150,
+      profile: [{ distance: 300, rise: -22 }, { distance: 560, rise: 20 }, { distance: 880, rise: -12 }, { distance: 1150, rise: 0 }],
+    },
+    { type: "flat", id: "beringen-finish", label: "THE HARDPACK FINISH", length: 1200, surfaceOverride: "hardpack" },
+  ],
+  checkpoints: [
+    { id: 1, distance: 0, label: "MINE ROAD" },
+    { id: 2, distance: 2750, label: "FIRST FLYOVER" },
+    { id: 3, distance: 4550, label: "THE DESCENT" },
+  ],
+};

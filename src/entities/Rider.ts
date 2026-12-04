@@ -7,6 +7,7 @@ export class Rider {
   private currentMode: RiderMode = "riding";
   private runningBody: MatterBody | null = null;
   private staminaValue: number = PHYSICS_CONFIG.stamina.maximum;
+  private staminaRateValue = 0;
   private sprintLocked = false;
 
   get mode(): RiderMode {
@@ -19,6 +20,10 @@ export class Rider {
 
   get stamina(): number {
     return this.staminaValue;
+  }
+
+  get staminaRate(): number {
+    return this.staminaRateValue;
   }
 
   get sprintLockedUntilRecovery(): boolean {
@@ -66,7 +71,14 @@ export class Rider {
 
   resetStamina(): void {
     this.staminaValue = PHYSICS_CONFIG.stamina.maximum;
+    this.staminaRateValue = 0;
     this.sprintLocked = false;
+  }
+
+  spendStamina(amount: number): void {
+    this.staminaValue = Math.max(0, this.staminaValue - amount);
+    this.staminaRateValue = -amount;
+    if (this.staminaValue === 0) this.sprintLocked = true;
   }
 
   updateStamina(
@@ -81,39 +93,33 @@ export class Rider {
     const sprintRequested =
       movingForward && (running ? input.sprint : surface.id !== "stairs" && input.bikeSprint);
     const sprinting = sprintRequested && !this.sprintLocked && this.staminaValue > 0;
-    const climbing =
-      movingForward && slope < -PHYSICS_CONFIG.rider.climbingSlopeThreshold;
     const bogTerrain = surface.id === "mud" || surface.id === "sand";
-    const groundedBikePedaling =
-      !running && input.pedal && grounded && surface.id !== "stairs";
-    const pedalDrain = groundedBikePedaling
-      ? config.pedalDrainPerSecond * (bogTerrain ? surface.staminaDrainMultiplier : 1)
-      : 0;
-    const runningDrain =
-      running && movingForward
-        ? bogTerrain
-          ? sprinting
-            ? config.boggedRunningSprintDrainPerSecond
-            : config.boggedRunningDrainPerSecond
-          : sprinting
-            ? config.sprintDrainPerSecond
-            : config.runningDrainPerSecond
-        : 0;
-    const bikeSprintDrain = !running && sprinting
-      ? config.sprintDrainPerSecond * surface.terrainEffortMultiplier
-      : 0;
+    const deepBog =
+      bogTerrain &&
+      surface.staminaDrainMultiplier >= config.deepTerrainRunDrainMultiplierThreshold;
+    const hardBogPedaling = !running && input.pedal && grounded && bogTerrain;
+    const difficultRunning =
+      running && movingForward && (surface.id === "stairs" || deepBog);
     const exertionRate =
-      pedalDrain +
-      runningDrain +
-      bikeSprintDrain +
-      (climbing ? config.climbDrainPerSecond * surface.terrainEffortMultiplier : 0);
+      (sprinting ? config.sprintDrainPerSecond : 0) +
+      (hardBogPedaling ? config.mudSandPedalDrainPerSecond : 0) +
+      (difficultRunning ? config.difficultRunningDrainPerSecond : 0);
+    const fastRecovery =
+      !running &&
+      (!input.pedal || slope > config.downhillRecoverySlopeThreshold);
+    const recoveryRate =
+      exertionRate > 0
+        ? 0
+        : fastRecovery
+          ? config.fastRecoveryPerSecond
+          : config.cruisingRecoveryPerSecond;
     const timeStep = 1 / PHYSICS_CONFIG.world.simulationStepsPerSecond;
 
-    if (exertionRate > 0) {
-      this.staminaValue = Math.max(0, this.staminaValue - exertionRate * timeStep);
-    } else {
-      this.staminaValue = Math.min(config.maximum, this.staminaValue + config.recoveryPerSecond * timeStep);
-    }
+    this.staminaRateValue = recoveryRate - exertionRate;
+    this.staminaValue = Math.max(
+      0,
+      Math.min(config.maximum, this.staminaValue + this.staminaRateValue * timeStep),
+    );
 
     if (this.staminaValue === 0) this.sprintLocked = true;
     if (this.sprintLocked && this.staminaValue >= config.sprintRecoveryThreshold) {

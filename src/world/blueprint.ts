@@ -10,6 +10,7 @@ interface IdentifiedBlueprintSegment {
 export type CourseBlueprintSegment =
   | (IdentifiedBlueprintSegment & { type: "flat"; length: number; surfaceOverride?: SurfaceId })
   | (IdentifiedBlueprintSegment & { type: "profile"; length: number; rise?: number; surface: SurfaceId; profile?: RelativeTerrainPoint[] })
+  | (IdentifiedBlueprintSegment & { type: "downhill"; length: number; dropHeight: number; surface?: SurfaceId })
   | (IdentifiedBlueprintSegment & { type: "mud"; length: number; intensity: number; profile?: RelativeTerrainPoint[] })
   | (IdentifiedBlueprintSegment & { type: "sand"; length: number; intensity: number; profile?: RelativeTerrainPoint[] })
   | (IdentifiedBlueprintSegment & { type: "stairs"; length: number; height: number; steps?: number })

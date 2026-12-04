@@ -37,6 +37,7 @@ export const THEME_CONFIG: Record<RaceThemeId, RaceTheme> = {
       rock: { color: "#777b6c", accent: "#c3c4a9" },
       snow: { color: "#dce7e1", accent: "#f7fbf8" },
       ice: { color: "#a9c8ce", accent: "#e5f7fb" },
+      tarmac: { color: "#454945", accent: "#a9b39a" },
     },
     background: {
       sky: ["#c8ddd2", "#e5e2c9", "#f2cb91", "#e5ae72"],
@@ -62,6 +63,7 @@ export const THEME_CONFIG: Record<RaceThemeId, RaceTheme> = {
       rock: { color: "#817969", accent: "#cbc2a4" },
       snow: { color: "#e4e9df", accent: "#fffdf1" },
       ice: { color: "#b3cbd0", accent: "#effbfb" },
+      tarmac: { color: "#615d52", accent: "#bcb28e" },
     },
     background: {
       sky: ["#b9d1d1", "#e7d9bb", "#efc88b", "#dba96f"],
@@ -87,6 +89,7 @@ export const THEME_CONFIG: Record<RaceThemeId, RaceTheme> = {
       rock: { color: "#66757d", accent: "#c6d3d5" },
       snow: { color: "#e9f2f4", accent: "#ffffff" },
       ice: { color: "#8fc7df", accent: "#e0f7ff" },
+      tarmac: { color: "#667780", accent: "#c5d5dc" },
     },
     background: {
       sky: ["#8daebd", "#c5dbe0", "#e6eef0", "#d7e3e5"],
@@ -113,6 +116,7 @@ export const THEME_CONFIG: Record<RaceThemeId, RaceTheme> = {
       rock: { color: "#555c59", accent: "#9da8a0" },
       snow: { color: "#c6d0cc", accent: "#f3f5e8" },
       ice: { color: "#7896a0", accent: "#c4e1e4" },
+      tarmac: { color: "#303a42", accent: "#8697a1" },
     },
     background: {
       sky: ["#07101b", "#101d2a", "#1a2c39", "#263642"],
@@ -124,6 +128,32 @@ export const THEME_CONFIG: Record<RaceThemeId, RaceTheme> = {
       treeCanopy: "#192d26",
       horizonWash: "rgba(178,190,154,.12)",
       nightLighting: true,
+    },
+  },
+  HARDPACK: {
+    id: "HARDPACK",
+    baselineGripMultiplier: 1,
+    surfaceColors: {
+      hardpack: { color: "#857d6e", accent: "#d3c4a4" },
+      grass: { color: "#59644c", accent: "#a5a17b" },
+      mud: { color: "#51483c", accent: "#9b8261" },
+      sand: { color: "#9b8c6b", accent: "#d5c194" },
+      stairs: { color: "#777061", accent: "#c5b794" },
+      wood: { color: "#69543c", accent: "#c5a26c" },
+      rock: { color: "#68645d", accent: "#b1aa9c" },
+      snow: { color: "#d9dfdb", accent: "#f8faf5" },
+      ice: { color: "#a4bdc3", accent: "#e5f5f6" },
+      tarmac: { color: "#55544f", accent: "#b5b19f" },
+    },
+    background: {
+      sky: ["#aab4af", "#d0cfc2", "#dbd1bb", "#a99c83"],
+      glow: "rgba(255,244,218,.66)",
+      distantRidge: "#a19f90",
+      middleRidge: "#828477",
+      nearRidge: "#62685e",
+      treeTrunk: "#5b5141",
+      treeCanopy: "#4b5c48",
+      horizonWash: "rgba(221,211,183,.3)",
     },
   },
 };
