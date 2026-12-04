@@ -3,6 +3,12 @@ import { SURFACES } from "./course";
 import type { GameSnapshot, TerrainZone } from "./types";
 
 const TWO_PI = Math.PI * 2;
+const RUNNER_VISUAL_SCALE = 0.9;
+const RIDER_JERSEY = "#c46e4a";
+const RIDER_SHORTS = "#293b35";
+const RIDER_PANTS = "#3b4740";
+const RIDER_SKIN = "#e4d3a1";
+const RIDER_HELMET = "#b96444";
 
 export class Renderer {
   private readonly context: CanvasRenderingContext2D;
@@ -355,20 +361,55 @@ export class Renderer {
 
   private drawBike(game: GameSnapshot): void {
     if (game.mode === "running" && game.bike.runner) {
-      this.drawRunner(game.bike.runner);
-      this.drawCarriedBike(game.bike.runner.position.x, game.bike.runner.position.y, game.bike.runner.velocity.x, game.vaulting);
+      const runner = game.bike.runner;
+      const phase = performance.now() * 0.014 + runner.position.x * 0.03;
+      const strideAmount = Math.min(1, Math.abs(runner.velocity.x) / 4);
+      const bounce = Math.abs(Math.sin(phase)) * 2.5 * strideAmount;
+      this.drawRunner(runner, phase, strideAmount, bounce);
+      this.drawCarriedBike(
+        runner.position.x,
+        runner.position.y,
+        runner.velocity.x,
+        game.vaulting,
+        bounce,
+        game.bike.frontWheel.angle,
+        game.bike.rearWheel.angle,
+      );
+      this.drawRunnerCarryPose(runner, bounce);
       return;
     }
 
     const { chassis, frontWheel, rearWheel } = game.bike;
     this.drawWheel(rearWheel);
     this.drawWheel(frontWheel);
-    const ctx = this.context;
     const rear = rearWheel.position;
     const front = frontWheel.position;
     const crank = { x: (rear.x + front.x) * 0.5, y: (rear.y + front.y) * 0.5 };
     const head = { x: chassis.position.x + Math.cos(chassis.angle) * 26, y: chassis.position.y + Math.sin(chassis.angle) * 26 };
     const seat = { x: chassis.position.x - Math.cos(chassis.angle) * 20, y: chassis.position.y - Math.sin(chassis.angle) * 20 };
+
+    this.drawBikeFrame(rear, front, crank, seat, head, rearWheel.angle);
+    this.drawRider(chassis, seat, head, crank, game.hopCharge, rearWheel.angle);
+  }
+
+  private drawBikeFrame(
+    rear: { x: number; y: number },
+    front: { x: number; y: number },
+    crank: { x: number; y: number },
+    seat: { x: number; y: number },
+    head: { x: number; y: number },
+    crankAngle: number,
+  ): void {
+    const ctx = this.context;
+    const pedalOffset = 9;
+    const pedalA = {
+      x: crank.x + Math.cos(crankAngle) * pedalOffset,
+      y: crank.y + Math.sin(crankAngle) * pedalOffset,
+    };
+    const pedalB = {
+      x: crank.x + Math.cos(crankAngle + Math.PI) * pedalOffset,
+      y: crank.y + Math.sin(crankAngle + Math.PI) * pedalOffset,
+    };
 
     ctx.save();
     ctx.lineCap = "round";
@@ -386,6 +427,15 @@ export class Renderer {
     ctx.moveTo(head.x, head.y);
     ctx.lineTo(front.x, front.y);
     ctx.stroke();
+    ctx.strokeStyle = "#263832";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(pedalA.x, pedalA.y);
+    ctx.lineTo(pedalB.x, pedalB.y);
+    ctx.stroke();
+    ctx.fillStyle = "#263832";
+    ctx.fillRect(pedalA.x - 4, pedalA.y - 2, 8, 4);
+    ctx.fillRect(pedalB.x - 4, pedalB.y - 2, 8, 4);
     ctx.strokeStyle = "#bd7450";
     ctx.lineWidth = 8;
     ctx.beginPath();
@@ -398,16 +448,19 @@ export class Renderer {
     ctx.beginPath();
     ctx.arc(crank.x, crank.y, 5, 0, TWO_PI);
     ctx.fill();
-    this.drawRider(chassis, seat, head, game.hopCharge);
     ctx.restore();
   }
 
   private drawWheel(wheel: Body): void {
+    this.drawWheelAt(wheel.position.x, wheel.position.y, wheel.angle);
+  }
+
+  private drawWheelAt(x: number, y: number, angle: number): void {
     const ctx = this.context;
     const radius = 19;
     ctx.save();
-    ctx.translate(wheel.position.x, wheel.position.y);
-    ctx.rotate(wheel.angle);
+    ctx.translate(x, y);
+    ctx.rotate(angle);
     ctx.fillStyle = "#20342f";
     ctx.beginPath();
     ctx.arc(0, 0, radius + 3, 0, TWO_PI);
@@ -433,110 +486,235 @@ export class Renderer {
     ctx.restore();
   }
 
-  private drawRider(chassis: Body, seat: { x: number; y: number }, head: { x: number; y: number }, hopCharge: number): void {
+  private drawRider(
+    chassis: Body,
+    seat: { x: number; y: number },
+    head: { x: number; y: number },
+    crank: { x: number; y: number },
+    hopCharge: number,
+    crankAngle: number,
+  ): void {
     const ctx = this.context;
     const lean = Math.max(-1, Math.min(1, chassis.velocity.x / 9)) * 3;
     const hip = { x: seat.x - 2 + lean, y: seat.y - 8 };
     const shoulder = { x: head.x - 7, y: head.y - 30 - hopCharge * 3 };
     const helmet = { x: shoulder.x + 9, y: shoulder.y - 8 };
-    ctx.strokeStyle = "#273c36";
+    const pedalOffset = 9;
+    const pedalNear = {
+      x: crank.x + Math.cos(crankAngle) * pedalOffset,
+      y: crank.y + Math.sin(crankAngle) * pedalOffset,
+    };
+    const pedalFar = {
+      x: crank.x + Math.cos(crankAngle + Math.PI) * pedalOffset,
+      y: crank.y + Math.sin(crankAngle + Math.PI) * pedalOffset,
+    };
+    const kneeNear = {
+      x: (hip.x + pedalNear.x) * 0.5 + 6,
+      y: (hip.y + pedalNear.y) * 0.5 - 2,
+    };
+    const kneeFar = {
+      x: (hip.x + pedalFar.x) * 0.5 - 5,
+      y: (hip.y + pedalFar.y) * 0.5 - 2,
+    };
+
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = RIDER_JERSEY;
     ctx.lineWidth = 8;
     ctx.beginPath();
     ctx.moveTo(hip.x, hip.y);
     ctx.lineTo(shoulder.x, shoulder.y);
     ctx.stroke();
-    ctx.strokeStyle = "#c46e4a";
+    ctx.fillStyle = RIDER_SHORTS;
+    ctx.beginPath();
+    ctx.moveTo(hip.x - 7, hip.y - 3);
+    ctx.lineTo(hip.x + 8, hip.y - 3);
+    ctx.lineTo(hip.x + 11, hip.y + 4);
+    ctx.lineTo(hip.x + 2, hip.y + 7);
+    ctx.lineTo(hip.x - 8, hip.y + 4);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = RIDER_PANTS;
     ctx.lineWidth = 6;
     ctx.beginPath();
     ctx.moveTo(hip.x, hip.y);
-    ctx.lineTo(seat.x + 13, seat.y + 9);
-    ctx.lineTo(chassis.position.x + 7, chassis.position.y + 11);
-    ctx.moveTo(hip.x, hip.y);
-    ctx.lineTo(seat.x - 11, seat.y + 10);
-    ctx.lineTo(chassis.position.x - 13, chassis.position.y + 8);
+    ctx.lineTo(kneeNear.x, kneeNear.y);
+    ctx.lineTo(pedalNear.x, pedalNear.y);
+    ctx.moveTo(hip.x - 3, hip.y + 2);
+    ctx.lineTo(kneeFar.x, kneeFar.y);
+    ctx.lineTo(pedalFar.x, pedalFar.y);
+    ctx.moveTo(pedalNear.x - 5, pedalNear.y - 1);
+    ctx.lineTo(pedalNear.x + 5, pedalNear.y + 1);
+    ctx.moveTo(pedalFar.x - 5, pedalFar.y - 1);
+    ctx.lineTo(pedalFar.x + 5, pedalFar.y + 1);
+    ctx.stroke();
+
+    ctx.strokeStyle = RIDER_JERSEY;
+    ctx.lineWidth = 6;
+    ctx.beginPath();
     ctx.moveTo(shoulder.x, shoulder.y);
     ctx.lineTo(head.x + 9, head.y + 5);
     ctx.moveTo(shoulder.x, shoulder.y);
     ctx.lineTo(head.x + 19, head.y - 5);
     ctx.stroke();
-    ctx.fillStyle = "#e4d3a1";
+    ctx.fillStyle = RIDER_SKIN;
     ctx.beginPath();
     ctx.arc(helmet.x, helmet.y, 8, 0, TWO_PI);
     ctx.fill();
-    ctx.fillStyle = "#b96444";
+    ctx.fillStyle = RIDER_HELMET;
     ctx.fillRect(helmet.x - 5, helmet.y - 8, 13, 4);
     ctx.fillStyle = "#283b34";
     ctx.fillRect(helmet.x + 5, helmet.y + 1, 7, 2);
-  }
-
-  private drawRunner(runner: Body): void {
-    const ctx = this.context;
-    const x = runner.position.x;
-    const y = runner.position.y;
-    const stride = Math.sin(performance.now() * 0.018 + x * 0.2) * Math.min(10, Math.abs(runner.velocity.x) * 1.6);
-    ctx.save();
-    ctx.strokeStyle = "#293b35";
-    ctx.lineWidth = 8;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.moveTo(x, y - 3);
-    ctx.lineTo(x + 3, y - 24);
-    ctx.stroke();
-    ctx.strokeStyle = "#bf6e4a";
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.moveTo(x + 3, y - 24);
-    ctx.lineTo(x + 11, y - 14);
-    ctx.lineTo(x + 12 + stride, y);
-    ctx.moveTo(x + 2, y - 24);
-    ctx.lineTo(x - 7, y - 13);
-    ctx.lineTo(x - 12 - stride, y);
-    ctx.moveTo(x + 2, y - 22);
-    ctx.lineTo(x + 13, y - 35);
-    ctx.lineTo(x + 23, y - 39);
-    ctx.moveTo(x + 2, y - 22);
-    ctx.lineTo(x - 10, y - 18);
-    ctx.stroke();
-    ctx.fillStyle = "#e4d3a1";
-    ctx.beginPath();
-    ctx.arc(x + 3, y - 43, 9, 0, TWO_PI);
-    ctx.fill();
-    ctx.fillStyle = "#b96444";
-    ctx.fillRect(x - 4, y - 50, 15, 5);
     ctx.restore();
   }
 
-  private drawCarriedBike(x: number, y: number, speed: number, vaulting: boolean): void {
+  private drawRunner(runner: Body, phase: number, strideAmount: number, bounce: number): void {
     const ctx = this.context;
-    const pivotY = y - 39;
-    const angle = vaulting ? -0.12 : Math.max(-0.12, Math.min(0.14, speed * 0.018));
+    const y = -bounce;
+    const stride = Math.sin(phase) * 10 * strideAmount;
+
     ctx.save();
-    ctx.translate(x + 2, pivotY);
-    ctx.rotate(angle);
-    for (const wheelX of [-30, 30]) {
-      ctx.fillStyle = "#20342f";
-      ctx.beginPath();
-      ctx.arc(wheelX, 0, 13, 0, TWO_PI);
-      ctx.fill();
-      ctx.strokeStyle = "#d4d0b1";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(wheelX, 0, 9, 0, TWO_PI);
-      ctx.stroke();
-    }
-    ctx.strokeStyle = "#e3d39e";
-    ctx.lineWidth = 4;
+    ctx.translate(runner.position.x, runner.position.y);
+    ctx.scale(RUNNER_VISUAL_SCALE, RUNNER_VISUAL_SCALE);
     ctx.lineCap = "round";
+
+    const groundY = 13;
+    const hip = { x: 0, y: y - 30 };
+    const rearKnee = { x: -7 + stride, y: groundY - 20 - Math.max(0, stride) * 0.3 };
+    const frontKnee = { x: 7 - stride, y: groundY - 20 - Math.max(0, -stride) * 0.3 };
+
+    ctx.strokeStyle = RIDER_PANTS;
+    ctx.lineWidth = 8;
     ctx.beginPath();
-    ctx.moveTo(-30, 0);
-    ctx.lineTo(-9, -15);
-    ctx.lineTo(12, 0);
-    ctx.lineTo(-30, 0);
-    ctx.moveTo(-9, -15);
-    ctx.lineTo(11, -18);
-    ctx.lineTo(30, 0);
-    ctx.lineTo(12, 0);
+    ctx.moveTo(hip.x, hip.y);
+    ctx.lineTo(rearKnee.x, rearKnee.y);
+    ctx.lineTo(-10 + stride * 1.3, groundY - Math.max(0, stride) * 0.45);
+    ctx.moveTo(hip.x, hip.y);
+    ctx.lineTo(frontKnee.x, frontKnee.y);
+    ctx.lineTo(10 - stride * 1.3, groundY - Math.max(0, -stride) * 0.45);
     ctx.stroke();
+
+    ctx.strokeStyle = "#253731";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-10 + stride * 1.3, groundY - Math.max(0, stride) * 0.45);
+    ctx.lineTo(-2 + stride * 1.3, groundY - 1 - Math.max(0, stride) * 0.45);
+    ctx.moveTo(10 - stride * 1.3, groundY - Math.max(0, -stride) * 0.45);
+    ctx.lineTo(19 - stride * 1.3, groundY - 1 - Math.max(0, -stride) * 0.45);
+    ctx.stroke();
+
+    ctx.fillStyle = RIDER_JERSEY;
+    ctx.beginPath();
+    ctx.moveTo(-8, y - 14);
+    ctx.quadraticCurveTo(-11, y - 25, -8, y - 52);
+    ctx.lineTo(7, y - 52);
+    ctx.quadraticCurveTo(11, y - 27, 9, y - 14);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = RIDER_SHORTS;
+    ctx.beginPath();
+    ctx.moveTo(-9, y - 36);
+    ctx.lineTo(9, y - 36);
+    ctx.lineTo(10, y - 27);
+    ctx.lineTo(3, y - 24);
+    ctx.lineTo(-7, y - 25);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = "#e3d39e";
+    ctx.beginPath();
+    ctx.moveTo(-4, y - 49);
+    ctx.lineTo(2, y - 48);
+    ctx.lineTo(1, y - 20);
+    ctx.lineTo(-4, y - 20);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  private drawRunnerCarryPose(runner: Body, bounce: number): void {
+    const ctx = this.context;
+    const y = -bounce;
+    const head = { x: 4, y: y - 78 };
+
+    ctx.save();
+    ctx.translate(runner.position.x, runner.position.y);
+    ctx.scale(RUNNER_VISUAL_SCALE, RUNNER_VISUAL_SCALE);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+
+    ctx.strokeStyle = "#c46e4a";
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.moveTo(-5, y - 51);
+    ctx.lineTo(-15, y - 44);
+    ctx.stroke();
+    ctx.moveTo(5, y - 51);
+    ctx.lineTo(17, y - 44);
+    ctx.stroke();
+
+    ctx.strokeStyle = "#d49a72";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(-15, y - 44);
+    ctx.lineTo(-22, y - 51);
+    ctx.moveTo(17, y - 44);
+    ctx.lineTo(40, y - 54);
+    ctx.stroke();
+
+    ctx.fillStyle = "#263832";
+    ctx.beginPath();
+    ctx.arc(-22, y - 51, 3.5, 0, TWO_PI);
+    ctx.arc(40, y - 54, 3.5, 0, TWO_PI);
+    ctx.fill();
+
+    ctx.strokeStyle = "#d49a72";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(2, y - 52);
+    ctx.lineTo(head.x, head.y + 8);
+    ctx.stroke();
+    ctx.fillStyle = "#e4d3a1";
+    ctx.beginPath();
+    ctx.arc(head.x, head.y, 9, 0, TWO_PI);
+    ctx.fill();
+    ctx.fillStyle = RIDER_HELMET;
+    ctx.beginPath();
+    ctx.ellipse(head.x + 1, head.y - 7, 14.5, 5.5, -0.08, Math.PI, TWO_PI);
+    ctx.fill();
+    ctx.fillRect(head.x + 7, head.y - 5, 8, 3);
+    ctx.fillStyle = "#283b34";
+    ctx.fillRect(head.x + 8, head.y + 1, 5, 2);
+    ctx.restore();
+  }
+
+  private drawCarriedBike(
+    x: number,
+    y: number,
+    speed: number,
+    vaulting: boolean,
+    bounce: number,
+    frontWheelAngle: number,
+    rearWheelAngle: number,
+  ): void {
+    const ctx = this.context;
+    const pivotY = y - 46 - bounce;
+    const angle = vaulting ? -0.08 : Math.max(-0.04, Math.min(0.04, speed * 0.004));
+    ctx.save();
+    ctx.translate(x, pivotY);
+    ctx.rotate(angle);
+    this.drawWheelAt(-34, 36, rearWheelAngle);
+    this.drawWheelAt(34, 36, frontWheelAngle);
+
+    const rear = { x: -34, y: 36 };
+    const seat = { x: -20, y: 0 };
+    const crank = { x: 0, y: 36 };
+    const head = { x: 26, y: 0 };
+    const front = { x: 34, y: 36 };
+    this.drawBikeFrame(rear, front, crank, seat, head, rearWheelAngle);
     ctx.restore();
   }
 

@@ -42,8 +42,8 @@ Build hop charge by holding the hop button, then release for a higher jump. Hitt
 
 - A multi-section time-trial course: start straight, rolling meadow, deep mud, sand pit, stepped run-up, technical descent, forest line, and finish sprint.
 - A Matter.js bike made from a stiff chassis and two independently colliding wheels. Hubs stay fixed to the frame; tire collisions provide the arcade-scale ground response without a bouncing suspension system.
-- Momentum-based pedaling and coasting, braking, surface-specific grip and drag, bunny-hops, air lean, and slope-sensitive landings.
-- A riding/running state switch, shoulder-carry visuals, running sprint, barrier vaults, and mud immunity on foot. The stepped run-up resists pedaling uphill, so carrying the bike is the intended route.
+- Momentum-based pedaling and coasting, with rider feet following the rotating pedals, braking, surface-specific grip and drag, bunny-hops, air lean, and slope-sensitive landings.
+- A riding/running state switch with consistent jersey/shorts colors, an upright running pose with frame-height torso and legs, and the bike's matching frame and wheel geometry carried across the rider's shoulder. Running sprint, barrier vaults, and mud immunity are supported; the stepped run-up resists pedaling uphill, so carrying the bike is the intended route.
 - Obstacles, collectible line tokens, checkpoint recovery with a time penalty, style scoring, streaks, a progress display, and a locally stored personal best.
 - Responsive keyboard and touch controls; all course visuals are procedural Canvas drawing.
 
