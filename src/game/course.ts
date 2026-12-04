@@ -48,12 +48,21 @@ export const SURFACES: Record<SurfaceId, SurfaceDefinition> = {
   },
   stairs: {
     id: "stairs",
-    label: "RUN-UP",
+    label: "STAIRS · RUN-UP",
     color: "#766e56",
     accent: "#d0bd8f",
     grip: 0.78,
     rollingDrag: 0.991,
     pedalLimit: 3.6,
+  },
+  wood: {
+    id: "wood",
+    label: "WOODEN FLYOVER",
+    color: "#805a3b",
+    accent: "#d0a06a",
+    grip: 0.88,
+    rollingDrag: 0.996,
+    pedalLimit: 8.4,
   },
   rock: {
     id: "rock",
@@ -72,23 +81,46 @@ function points(start: number, y: number, stops: Array<[number, number]>): Terra
   return [{ x: start, y }, ...stops.map(([x, pointY]) => ({ x, y: pointY }))];
 }
 
+function stairRunUpPoints(): TerrainPoint[] {
+  const result: TerrainPoint[] = [{ x: 6250, y: 550 }, { x: 6380, y: 550 }];
+  let x = 6380;
+  let y = 550;
+
+  // Shallow collision ramps let the runner climb while the renderer squares off each riser.
+  for (let step = 0; step < 16; step += 1) {
+    x += 35;
+    result.push({ x, y });
+    x += 20;
+    y -= 12;
+    result.push({ x, y });
+  }
+
+  result.push({ x: 7600, y }, { x: 7850, y: 438 });
+  return result;
+}
+
 export class Course {
   readonly zones: TerrainZone[] = [
     { id: "start-straight", label: "THE START STRAIGHT", surface: "hardpack", start: 0, end: 1750, points: points(0, 540, [[1750, 540]]) },
-    { id: "meadow", label: "THE MEADOW", surface: "grass", start: 1750, end: 3450, points: points(1750, 540, [[2050, 525], [2350, 535], [2650, 510], [3000, 530], [3450, 520]]) },
+    { id: "meadow", label: "THE MEADOW", surface: "grass", start: 1750, end: 2350, points: points(1750, 540, [[2050, 525], [2350, 535]]) },
+    {
+      id: "wooden-flyover",
+      label: "THE WOODEN FLYOVER",
+      surface: "wood",
+      start: 2350,
+      end: 3450,
+      points: points(2350, 535, [[2700, 385], [3100, 385], [3450, 520]]),
+      underlay: { surface: "grass", points: points(2350, 535, [[2700, 515], [3100, 530], [3450, 520]]) },
+    },
     { id: "mud-bog", label: "THE MUD BOG", surface: "mud", start: 3450, end: 5100, points: points(3450, 520, [[3800, 535], [4170, 525], [4550, 550], [4800, 538], [5100, 548]]) },
     { id: "sand-pit", label: "SAND PIT", surface: "sand", start: 5100, end: 6250, points: points(5100, 548, [[5400, 562], [5850, 565], [6250, 550]]) },
     {
       id: "stairs-run-up",
-      label: "THE RUN-UP",
+      label: "THE STAIR RUN-UP",
       surface: "stairs",
       start: 6250,
       end: 7850,
-      points: points(6250, 550, [
-        [6400, 550], [6480, 536], [6560, 536], [6640, 522], [6720, 522], [6800, 508],
-        [6880, 508], [6960, 494], [7040, 494], [7120, 480], [7200, 480], [7280, 466],
-        [7360, 466], [7440, 452], [7520, 452], [7600, 438], [7680, 438], [7850, 438],
-      ]),
+      points: stairRunUpPoints(),
     },
     { id: "technical-descent", label: "THE TECHNICAL DESCENT", surface: "rock", start: 7850, end: 10200, points: points(7850, 438, [[8100, 462], [8320, 500], [8510, 552], [8700, 590], [8940, 575], [9170, 610], [9420, 580], [9700, 596], [9950, 570], [10200, 585]]) },
     { id: "forest-grass", label: "THE FOREST LINE", surface: "grass", start: 10200, end: 12100, points: points(10200, 585, [[10500, 570], [10850, 590], [11200, 570], [11550, 585], [11850, 565], [12100, 570]]) },

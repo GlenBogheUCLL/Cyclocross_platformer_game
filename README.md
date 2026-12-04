@@ -40,10 +40,11 @@ Build hop charge by holding the hop button, then release for a higher jump. Shif
 
 ## What is in the game
 
-- A multi-section time-trial course: start straight, rolling meadow, deep mud, sand pit, stepped run-up, technical descent, forest line, and finish sprint.
+- A multi-section time-trial course: start straight, rolling meadow, a rideable raised wooden flyover, deep mud, sand pit, a stepped run-up, technical descent, forest line, and finish sprint.
 - A Matter.js bike made from a stiff chassis and two independently colliding wheels. Hubs stay fixed to the frame; tire collisions provide the arcade-scale ground response without a bouncing suspension system.
 - Momentum-based pedaling and coasting, with rider feet following the rotating pedals, braking, surface-specific grip and drag, bunny-hops, ground weight shifts and wheelies, air pitch control, and slope-sensitive landings. Holding Shift while pedaling adds a stronger out-of-saddle sprint.
-- A riding/running state switch with consistent jersey/shorts colors, an upright running pose with frame-height torso and legs, and the bike's matching frame and wheel geometry carried across the rider's shoulder. Running sprint, barrier vaults, and mud immunity are supported; the stepped run-up resists pedaling uphill, so carrying the bike is the intended route.
+- A riding/running state switch with consistent jersey/shorts colors, an upright running pose with frame-height torso and legs, and the bike's matching frame and wheel geometry carried across the rider's shoulder. Running sprint, barrier vaults, and mud immunity are supported. Pedaling is disabled on the stepped run-up, so dismount with `E` and run the bike up the stairs.
+- A tall, suspended wooden flyover over a grassy lower ground, built into the terrain collision profile so the bike can ride up to its elevated plank deck and descend the other side.
 - Obstacles, collectible line tokens, checkpoint recovery with a time penalty, style scoring, streaks, a progress display, and a locally stored personal best.
 - Responsive keyboard and touch controls; all course visuals are procedural Canvas drawing.
 

@@ -254,8 +254,8 @@ export class BikePhysics {
     const sprinting = input.bikeSprint && input.pedal;
     const uphill = slope < -0.12;
     if (input.pedal) {
-      if (surface.id === "stairs" && uphill) {
-        velocity = Math.max(0, velocity - 0.075 * deltaScale);
+      if (surface.id === "stairs") {
+        velocity = Math.max(0, velocity - (uphill ? 0.18 : 0.08) * deltaScale);
       } else {
         const speedPenalty = Math.max(0.18, 1 - Math.max(0, velocity) / surface.pedalLimit);
         velocity += (sprinting ? 0.21 : 0.095) * speedPenalty * deltaScale;

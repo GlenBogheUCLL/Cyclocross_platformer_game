@@ -1,6 +1,6 @@
 import type { Body } from "matter-js";
 import { SURFACES } from "./course";
-import type { GameSnapshot, TerrainZone } from "./types";
+import type { GameSnapshot, TerrainPoint, TerrainZone } from "./types";
 
 const TWO_PI = Math.PI * 2;
 const RUNNER_VISUAL_SCALE = 0.9;
@@ -146,6 +146,33 @@ export class Renderer {
       gradient.addColorStop(0, surface.color);
       gradient.addColorStop(0.12, this.shade(surface.color, -18));
       gradient.addColorStop(1, this.shade(surface.color, -44));
+      if (zone.underlay) {
+        const underlaySurface = SURFACES[zone.underlay.surface];
+        const underlayGradient = ctx.createLinearGradient(0, zone.underlay.points[0]!.y, 0, this.height + 600);
+        underlayGradient.addColorStop(0, underlaySurface.color);
+        underlayGradient.addColorStop(0.12, this.shade(underlaySurface.color, -18));
+        underlayGradient.addColorStop(1, this.shade(underlaySurface.color, -44));
+        ctx.beginPath();
+        ctx.moveTo(zone.underlay.points[0]!.x, zone.underlay.points[0]!.y);
+        for (let i = 1; i < zone.underlay.points.length; i += 1) {
+          const point = zone.underlay.points[i]!;
+          ctx.lineTo(point.x, point.y);
+        }
+        ctx.lineTo(zone.underlay.points[zone.underlay.points.length - 1]!.x, this.height + 700);
+        ctx.lineTo(zone.underlay.points[0]!.x, this.height + 700);
+        ctx.closePath();
+        ctx.fillStyle = underlayGradient;
+        ctx.fill();
+        ctx.strokeStyle = underlaySurface.accent;
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        zone.underlay.points.forEach((point, index) => {
+          if (index === 0) ctx.moveTo(point.x, point.y);
+          else ctx.lineTo(point.x, point.y);
+        });
+        ctx.stroke();
+      }
+
       ctx.beginPath();
       const visiblePoints = this.sampleZone(zone, left, right);
       if (visiblePoints.length < 2) continue;
@@ -154,10 +181,17 @@ export class Renderer {
         const point = visiblePoints[i]!;
         ctx.lineTo(point.x, point.y);
       }
-      ctx.lineTo(visiblePoints[visiblePoints.length - 1]!.x, this.height + 700);
-      ctx.lineTo(visiblePoints[0]!.x, this.height + 700);
+      if (zone.surface === "wood") {
+        for (let i = visiblePoints.length - 1; i >= 0; i -= 1) {
+          const point = visiblePoints[i]!;
+          ctx.lineTo(point.x, point.y + 18);
+        }
+      } else {
+        ctx.lineTo(visiblePoints[visiblePoints.length - 1]!.x, this.height + 700);
+        ctx.lineTo(visiblePoints[0]!.x, this.height + 700);
+      }
       ctx.closePath();
-      ctx.fillStyle = gradient;
+      ctx.fillStyle = zone.surface === "wood" ? surface.color : gradient;
       ctx.fill();
 
       ctx.beginPath();
@@ -185,7 +219,18 @@ export class Renderer {
       const y = this.zoneHeight(zone, x);
       const seed = Math.sin(x * 12.9898) * 43758.5453;
       const noise = seed - Math.floor(seed);
-      if (zone.surface === "mud") {
+      if (zone.underlay) {
+        const groundY = this.pointsHeight(zone.underlay.points, x);
+        ctx.strokeStyle = "rgba(198,218,156,.46)";
+        ctx.lineWidth = 2;
+        for (let blade = 0; blade < 4; blade += 1) {
+          const bladeX = x + blade * 13 + noise * 8;
+          ctx.beginPath();
+          ctx.moveTo(bladeX, groundY + 2);
+          ctx.lineTo(bladeX + (blade % 2 ? 3 : -2), groundY - 5 - noise * 6);
+          ctx.stroke();
+        }
+      } else if (zone.surface === "mud") {
         ctx.strokeStyle = `rgba(218,184,128,${0.12 + noise * 0.16})`;
         ctx.lineWidth = 2;
         ctx.beginPath();
@@ -220,15 +265,51 @@ export class Renderer {
     }
 
     for (const zone of zones.filter((item) => item.surface === "stairs")) {
-      for (let x = Math.max(zone.start, cameraX - 100); x < Math.min(zone.end, cameraX + width + 100); x += 80) {
+      for (let index = 2; index < zone.points.length - 2; index += 2) {
+        const treadStart = zone.points[index - 1]!;
+        const treadEnd = zone.points[index]!;
+        const riserEnd = zone.points[index + 1]!;
+        if (treadEnd.x < cameraX - 100 || treadStart.x > cameraX + width + 100) continue;
+
+        ctx.strokeStyle = "rgba(237,221,177,.82)";
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(treadStart.x, treadStart.y + 1);
+        ctx.lineTo(treadEnd.x, treadEnd.y + 1);
+        ctx.stroke();
+        ctx.strokeStyle = "rgba(51,48,38,.56)";
+        ctx.lineWidth = 7;
+        ctx.beginPath();
+        ctx.moveTo(riserEnd.x, treadEnd.y + 1);
+        ctx.lineTo(riserEnd.x, riserEnd.y + 1);
+        ctx.stroke();
+      }
+    }
+
+    for (const zone of zones.filter((item) => item.surface === "wood")) {
+      for (let x = Math.max(zone.start, cameraX - 100); x < Math.min(zone.end, cameraX + width + 100); x += 34) {
+        const endX = Math.min(x + 30, zone.end);
+        ctx.strokeStyle = "rgba(54,36,24,.55)";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(x, this.zoneHeight(zone, x) + 2);
+        ctx.lineTo(endX, this.zoneHeight(zone, endX) + 2);
+        ctx.stroke();
+      }
+
+      for (let x = Math.max(zone.start + 25, cameraX - 100); x < Math.min(zone.end, cameraX + width + 100); x += 100) {
         const y = this.zoneHeight(zone, x);
-        ctx.fillStyle = "rgba(51,48,38,.22)";
-        ctx.fillRect(x, y + 5, 76, 8);
-        ctx.strokeStyle = "rgba(237,221,177,.48)";
+        ctx.strokeStyle = "#63452f";
+        ctx.lineWidth = 8;
+        ctx.beginPath();
+        ctx.moveTo(x, y + 5);
+        ctx.lineTo(x, y + 170);
+        ctx.stroke();
+        ctx.strokeStyle = "rgba(224,183,130,.32)";
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(x, y + 1);
-        ctx.lineTo(x + 72, y + 1);
+        ctx.moveTo(x - 12, y + 166);
+        ctx.lineTo(x + 12, y + 166);
         ctx.stroke();
       }
     }
@@ -768,9 +849,13 @@ export class Renderer {
   }
 
   private zoneHeight(zone: TerrainZone, x: number): number {
-    const index = zone.points.findIndex((point, i) => zone.points[i + 1] !== undefined && x >= point.x && x <= zone.points[i + 1]!.x);
-    const from = zone.points[Math.max(0, index)]!;
-    const to = zone.points[Math.min(zone.points.length - 1, Math.max(1, index + 1))]!;
+    return this.pointsHeight(zone.points, x);
+  }
+
+  private pointsHeight(points: TerrainPoint[], x: number): number {
+    const index = points.findIndex((point, i) => points[i + 1] !== undefined && x >= point.x && x <= points[i + 1]!.x);
+    const from = points[Math.max(0, index)]!;
+    const to = points[Math.min(points.length - 1, Math.max(1, index + 1))]!;
     const t = to.x === from.x ? 0 : Math.max(0, Math.min(1, (x - from.x) / (to.x - from.x)));
     return from.y + (to.y - from.y) * t;
   }

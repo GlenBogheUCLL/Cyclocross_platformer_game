@@ -1,6 +1,6 @@
 import type { Body } from "matter-js";
 
-export type SurfaceId = "hardpack" | "grass" | "mud" | "sand" | "stairs" | "rock";
+export type SurfaceId = "hardpack" | "grass" | "mud" | "sand" | "stairs" | "wood" | "rock";
 export type RiderMode = "riding" | "running";
 export type RacePhase = "home" | "countdown" | "racing" | "paused" | "crashed" | "finished";
 
@@ -26,6 +26,10 @@ export interface TerrainZone {
   start: number;
   end: number;
   points: TerrainPoint[];
+  underlay?: {
+    surface: SurfaceId;
+    points: TerrainPoint[];
+  };
 }
 
 export interface CourseObstacle {

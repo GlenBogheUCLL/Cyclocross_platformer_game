@@ -162,6 +162,10 @@ export class Game {
     const surface = this.course.surfaceAt(playerX);
     const slope = this.course.slopeAt(playerX);
 
+    if (surface.id === "stairs" && this.physics.riderMode === "riding") {
+      this.showToastOnce("stairs-dismount", "STAIRS AHEAD · DISMOUNT WITH E");
+    }
+
     if (input.dismountPressed) {
       if (this.physics.riderMode === "riding") {
         this.physics.dismount();
