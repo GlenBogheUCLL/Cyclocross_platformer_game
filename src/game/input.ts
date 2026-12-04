@@ -41,9 +41,12 @@ export class InputController {
       hopReleased: this.hopReleased,
       dismountPressed: this.dismountPressed,
       sprint: this.touchHeld.has("pedal") || pressed("sprint") || active("ShiftLeft") || active("ShiftRight"),
-      lean: Number(active("KeyD") || active("ArrowRight")) - Number(active("KeyA") || active("ArrowLeft")),
-      left: active("KeyA") || active("ArrowLeft"),
-      right: active("KeyD") || active("ArrowRight"),
+      bikeSprint: active("ShiftLeft") || active("ShiftRight"),
+      lean:
+        Number(active("KeyD") || active("ArrowRight") || this.touchHeld.has("lean-right")) -
+        Number(active("KeyA") || active("ArrowLeft") || this.touchHeld.has("lean-left")),
+      left: active("KeyA") || active("ArrowLeft") || this.touchHeld.has("lean-left"),
+      right: active("KeyD") || active("ArrowRight") || this.touchHeld.has("lean-right"),
     };
     this.hopPressed = false;
     this.hopReleased = false;

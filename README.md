@@ -29,20 +29,20 @@ npm run preview
 | Pedal / run forward | `W` or `↑` | GO |
 | Brake | `S` or `↓` | BRAKE |
 | Bunny-hop / vault | Hold and release `Space` | Hold and release HOP |
-| Lean in the air | `A` / `D` or `←` / `→` | — |
+| Shift weight / control pitch | `A` / `D` or `←` / `→` | LEAN ◀ / ▶ |
 | Dismount / mount | `E` | BIKE |
-| Sprint while running | `Shift` | Hold GO |
+| Sprint while pedaling or running | Hold `Shift` (pedal to sprint on the bike) | Hold GO to sprint while running |
 | Pause / resume | `Esc` | Pause button |
 | Recover after a crash | `R` | GET BACK UP |
 | Restart a run | `R` while racing or paused | Restart button |
 
-Build hop charge by holding the hop button, then release for a higher jump. Hitting a barrier with a wheel can cause a crash; running lets you vault obstacles safely. Running ignores mud drag, and remounting with forward momentum gives a small speed boost.
+Build hop charge by holding the hop button, then release for a higher jump. Shift weight on the ground to set up a jump; leaning back at speed lifts the front wheel into a small wheelie. During a bunny-hop, lean back to lift the front wheel first, then forward to bring the rear wheel through. Use left/right pitch control in the air to improve the landing angle and earn style points. Hold Shift while pedaling for a stronger bike sprint: the rider stands farther out of the saddle, with a larger acceleration and top-speed boost. Hitting a barrier with a wheel can cause a crash; running lets you vault obstacles safely. Running ignores mud drag, and remounting with forward momentum gives a small speed boost.
 
 ## What is in the game
 
 - A multi-section time-trial course: start straight, rolling meadow, deep mud, sand pit, stepped run-up, technical descent, forest line, and finish sprint.
 - A Matter.js bike made from a stiff chassis and two independently colliding wheels. Hubs stay fixed to the frame; tire collisions provide the arcade-scale ground response without a bouncing suspension system.
-- Momentum-based pedaling and coasting, with rider feet following the rotating pedals, braking, surface-specific grip and drag, bunny-hops, air lean, and slope-sensitive landings.
+- Momentum-based pedaling and coasting, with rider feet following the rotating pedals, braking, surface-specific grip and drag, bunny-hops, ground weight shifts and wheelies, air pitch control, and slope-sensitive landings. Holding Shift while pedaling adds a stronger out-of-saddle sprint.
 - A riding/running state switch with consistent jersey/shorts colors, an upright running pose with frame-height torso and legs, and the bike's matching frame and wheel geometry carried across the rider's shoulder. Running sprint, barrier vaults, and mud immunity are supported; the stepped run-up resists pedaling uphill, so carrying the bike is the intended route.
 - Obstacles, collectible line tokens, checkpoint recovery with a time penalty, style scoring, streaks, a progress display, and a locally stored personal best.
 - Responsive keyboard and touch controls; all course visuals are procedural Canvas drawing.

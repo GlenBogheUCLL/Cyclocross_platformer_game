@@ -37,6 +37,8 @@ export class BikePhysics {
   private slope = 0;
   private previousGrounded = false;
   private pendingLanding: LandingEvent | null = null;
+  private lean = 0;
+  private sprinting = false;
 
   constructor(private readonly course: Course) {
     this.engine = Engine.create({
@@ -98,6 +100,8 @@ export class BikePhysics {
       grounded: this.grounded,
       speed: activeBody?.velocity.x ?? 0,
       angle: this.chassis.angle,
+      lean: this.lean,
+      sprinting: this.sprinting,
       airTime: this.airTime,
       slope: this.slope,
     };
@@ -123,6 +127,8 @@ export class BikePhysics {
     this.pendingLanding = null;
     this.previousGrounded = this.grounded;
     this.slope = terrainSlope;
+    this.lean = this.mode === "riding" ? input.lean : 0;
+    this.sprinting = this.mode === "riding" && input.pedal && input.bikeSprint;
 
     if (this.mode === "riding") {
       this.updateBikeVelocity(input, surface, terrainSlope, deltaScale);
@@ -172,6 +178,8 @@ export class BikePhysics {
     Composite.add(this.engine.world, this.runner);
     this.setBikeStored(true);
     this.mode = "running";
+    this.sprinting = false;
+    this.lean = 0;
     this.grounded = false;
     this.airTime = 0;
     return true;
@@ -184,6 +192,8 @@ export class BikePhysics {
     Composite.remove(this.engine.world, this.runner);
     this.runner = null;
     this.mode = "riding";
+    this.sprinting = false;
+    this.lean = 0;
     this.setBikeStored(false);
     this.placeBike(x, courseHeight);
     const boost = runnerSpeed > 1.2 ? Math.min(1.25, runnerSpeed * 0.18) : 0;
@@ -202,6 +212,8 @@ export class BikePhysics {
       this.runner = null;
     }
     this.mode = "riding";
+    this.sprinting = false;
+    this.lean = 0;
     this.setBikeStored(false);
     this.placeBike(x, courseHeight);
     this.grounded = true;
@@ -237,14 +249,16 @@ export class BikePhysics {
   }
 
   private updateBikeVelocity(input: InputState, surface: SurfaceDefinition, slope: number, deltaScale: number): void {
-    let velocity = this.chassis.velocity.x;
+    const currentSpeed = this.chassis.velocity.x;
+    let velocity = currentSpeed;
+    const sprinting = input.bikeSprint && input.pedal;
     const uphill = slope < -0.12;
     if (input.pedal) {
       if (surface.id === "stairs" && uphill) {
         velocity = Math.max(0, velocity - 0.075 * deltaScale);
       } else {
         const speedPenalty = Math.max(0.18, 1 - Math.max(0, velocity) / surface.pedalLimit);
-        velocity += 0.095 * speedPenalty * deltaScale;
+        velocity += (sprinting ? 0.21 : 0.095) * speedPenalty * deltaScale;
       }
       const angular = Math.min(0.56, Math.abs(velocity) / WHEEL_RADIUS + 0.16);
       Body.setAngularVelocity(this.rearWheel, angular);
@@ -260,7 +274,8 @@ export class BikePhysics {
     if (surface.id === "sand" && velocity > 0) velocity -= 0.018 * deltaScale;
     if (surface.id === "stairs" && uphill && velocity > 2.8) velocity -= 0.12 * deltaScale;
 
-    velocity = Math.max(-2.2, Math.min(10.2, velocity));
+    const speedLimit = sprinting ? 13.2 : Math.max(10.2, currentSpeed);
+    velocity = Math.max(-2.2, Math.min(speedLimit, velocity));
     Body.setVelocity(this.chassis, { x: velocity, y: this.chassis.velocity.y });
     this.frontWheel.friction = surface.grip;
     this.rearWheel.friction = surface.grip;
@@ -276,20 +291,20 @@ export class BikePhysics {
 
   private updateBikeLean(input: InputState, deltaScale: number): void {
     if (!this.grounded) {
-      this.applyPitchForce(input.lean * 0.00052 * deltaScale);
+      if (input.lean !== 0) Body.setAngularVelocity(this.chassis, input.lean * 0.018 * deltaScale);
     } else {
-      const uprightTorque = Math.max(-0.00018, Math.min(0.00018, -this.chassis.angle * 0.00011));
-      this.applyPitchForce(uprightTorque);
+      const speed = this.chassis.velocity.x;
+      const weightShiftAngle =
+        input.lean < 0
+          ? speed > 4.5 ? -0.25 : -0.09
+          : input.lean > 0 ? 0.18 : 0;
+      const targetAngle = Math.max(-0.65, Math.min(0.65, this.slope + weightShiftAngle));
+      const pitchRate = Math.max(
+        -0.022,
+        Math.min(0.022, (targetAngle - this.chassis.angle) * 0.12 * deltaScale),
+      );
+      Body.setAngularVelocity(this.chassis, pitchRate);
     }
-  }
-
-  private applyPitchForce(torque: number): void {
-    const lever = 22;
-    Body.applyForce(
-      this.chassis,
-      { x: this.chassis.position.x, y: this.chassis.position.y - lever },
-      { x: torque / lever, y: 0 },
-    );
   }
 
   private updateRunnerVelocity(input: InputState, deltaScale: number): void {

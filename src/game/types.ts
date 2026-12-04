@@ -57,6 +57,7 @@ export interface InputState {
   hopReleased: boolean;
   dismountPressed: boolean;
   sprint: boolean;
+  bikeSprint: boolean;
   lean: number;
   left: boolean;
   right: boolean;
@@ -71,6 +72,8 @@ export interface BikeState {
   grounded: boolean;
   speed: number;
   angle: number;
+  lean: number;
+  sprinting: boolean;
   airTime: number;
   slope: number;
 }

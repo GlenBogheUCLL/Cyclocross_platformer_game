@@ -389,7 +389,7 @@ export class Renderer {
     const seat = { x: chassis.position.x - Math.cos(chassis.angle) * 20, y: chassis.position.y - Math.sin(chassis.angle) * 20 };
 
     this.drawBikeFrame(rear, front, crank, seat, head, rearWheel.angle);
-    this.drawRider(chassis, seat, head, crank, game.hopCharge, rearWheel.angle);
+    this.drawRider(chassis, seat, head, crank, game.hopCharge, rearWheel.angle, game.bike.sprinting, game.bike.lean);
   }
 
   private drawBikeFrame(
@@ -493,11 +493,20 @@ export class Renderer {
     crank: { x: number; y: number },
     hopCharge: number,
     crankAngle: number,
+    sprinting: boolean,
+    weightShift: number,
   ): void {
     const ctx = this.context;
-    const lean = Math.max(-1, Math.min(1, chassis.velocity.x / 9)) * 3;
-    const hip = { x: seat.x - 2 + lean, y: seat.y - 8 };
-    const shoulder = { x: head.x - 7, y: head.y - 30 - hopCharge * 3 };
+    const speedLean = Math.max(-1, Math.min(1, chassis.velocity.x / 9)) * 3;
+    const bodyShift = Math.max(-1, Math.min(1, weightShift)) * 9;
+    const hip = {
+      x: seat.x - 2 + speedLean + bodyShift + (sprinting ? 5 : 0),
+      y: seat.y - (sprinting ? 24 : 8),
+    };
+    const shoulder = {
+      x: head.x - 7 + bodyShift * 0.65 + (sprinting ? 5 : 0),
+      y: head.y - 30 - hopCharge * 3 - (sprinting ? 11 : 0),
+    };
     const helmet = { x: shoulder.x + 9, y: shoulder.y - 8 };
     const pedalOffset = 9;
     const pedalNear = {
@@ -509,12 +518,12 @@ export class Renderer {
       y: crank.y + Math.sin(crankAngle + Math.PI) * pedalOffset,
     };
     const kneeNear = {
-      x: (hip.x + pedalNear.x) * 0.5 + 6,
-      y: (hip.y + pedalNear.y) * 0.5 - 2,
+      x: hip.x + (pedalNear.x - hip.x) * 0.5 + 6,
+      y: hip.y + (pedalNear.y - hip.y) * 0.5 - 2,
     };
     const kneeFar = {
-      x: (hip.x + pedalFar.x) * 0.5 - 5,
-      y: (hip.y + pedalFar.y) * 0.5 - 2,
+      x: hip.x + (pedalFar.x - hip.x) * 0.5 - 5,
+      y: hip.y + (pedalFar.y - hip.y) * 0.5 - 2,
     };
 
     ctx.save();
