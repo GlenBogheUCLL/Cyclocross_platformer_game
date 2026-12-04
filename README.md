@@ -41,7 +41,7 @@ Build hop charge by holding the hop button, then release for a higher jump. Hitt
 ## What is in the game
 
 - A multi-section time-trial course: start straight, rolling meadow, deep mud, sand pit, stepped run-up, technical descent, forest line, and finish sprint.
-- A Matter.js bike made from a chassis, two independently colliding wheels, and spring suspension constraints.
+- A Matter.js bike made from a stiff chassis and two independently colliding wheels. Hubs stay fixed to the frame; tire collisions provide the arcade-scale ground response without a bouncing suspension system.
 - Momentum-based pedaling and coasting, braking, surface-specific grip and drag, bunny-hops, air lean, and slope-sensitive landings.
 - A riding/running state switch, shoulder-carry visuals, running sprint, barrier vaults, and mud immunity on foot. The stepped run-up resists pedaling uphill, so carrying the bike is the intended route.
 - Obstacles, collectible line tokens, checkpoint recovery with a time penalty, style scoring, streaks, a progress display, and a locally stored personal best.
@@ -58,7 +58,7 @@ src/
     course.ts               Terrain profile, surfaces, obstacles, and checkpoints
     game.ts                 Race phases, input orchestration, scoring, and HUD updates
     input.ts                Keyboard and pointer/touch controls
-    physics.ts              Matter.js bike, suspension, riding, and running
+    physics.ts              Matter.js bike assembly, riding, and running
     renderer.ts             Canvas scenery, course, bike, and rider rendering
     types.ts                Shared game and course types
 ```
@@ -67,6 +67,7 @@ src/
 
 - **Race flow:** `Game` owns the race phases (`home`, `countdown`, `racing`, `paused`, `crashed`, and `finished`) and coordinates physics, input, scoring, and UI. A crash can be recovered at the last checkpoint; the run clock continues and recovery adds five seconds.
 - **Rider state:** `BikePhysics` switches between the bike assembly and a running rider body. Dismounting stores the bike bodies outside collisions; mounting restores them at the runner's position. This keeps running movement separate from bike handling.
+- **Bike structure:** Front and rear wheel hubs are locked to the chassis with rigid constraints. The frame does not bounce independently on suspension; the round tire colliders still roll against terrain and let the complete bike tilt or rise over course features.
 - **Terrain and grip:** `Course` provides a piecewise-linear height/slope profile and surface lookup. Each surface defines wheel grip, rolling drag, and a pedaling limit. The physics step applies those properties while the renderer uses the same course data for color and detail.
 - **Rendering:** Canvas draws the scenery, track, bike, and rider without external art. The HTML document owns accessible HUD/overlay controls and CSS adapts them to smaller screens.
 - **Personal best:** The fastest completed time is stored in this browser's `localStorage`; it is not uploaded.

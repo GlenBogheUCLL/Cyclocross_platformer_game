@@ -11,6 +11,8 @@ import type { Course } from "./course";
 import type { BikeState, InputState, RiderMode, SurfaceDefinition } from "./types";
 
 const WHEEL_RADIUS = 19;
+const WHEEL_HALFBASE = 34;
+const FRAME_TO_HUB_Y = 36;
 const FRAME_MASK = 0x0001;
 const WHEEL_MASK = 0x0001;
 
@@ -26,9 +28,8 @@ export class BikePhysics {
   readonly frontWheel: MatterBody;
   readonly rearWheel: MatterBody;
 
-  private readonly frontSuspension: MatterConstraint;
-  private readonly rearSuspension: MatterConstraint;
-  private readonly wheelbase: MatterConstraint;
+  private readonly frontHubMount: MatterConstraint;
+  private readonly rearHubMount: MatterConstraint;
   private runner: MatterBody | null = null;
   private mode: RiderMode = "riding";
   private grounded = false;
@@ -46,7 +47,7 @@ export class BikePhysics {
     this.engine.velocityIterations = 6;
     this.course.build(this.engine);
 
-    this.chassis = Bodies.rectangle(150, 486, 82, 21, {
+    this.chassis = Bodies.rectangle(150, 485, 82, 21, {
       density: 0.004,
       friction: 0.035,
       frictionAir: 0.025,
@@ -54,43 +55,33 @@ export class BikePhysics {
       chamfer: { radius: 5 },
       label: "bike:frame",
     });
-    this.frontWheel = this.makeWheel(184, 522, "bike:front-wheel");
-    this.rearWheel = this.makeWheel(116, 522, "bike:rear-wheel");
-    this.frontSuspension = Constraint.create({
+    this.frontWheel = this.makeWheel(150 + WHEEL_HALFBASE, 521, "bike:front-wheel");
+    this.rearWheel = this.makeWheel(150 - WHEEL_HALFBASE, 521, "bike:rear-wheel");
+    // Lock each hub to the frame; tire collisions provide the small amount of compliance.
+    this.frontHubMount = Constraint.create({
       bodyA: this.chassis,
       bodyB: this.frontWheel,
-      pointA: { x: 34, y: 6 },
+      pointA: { x: WHEEL_HALFBASE, y: FRAME_TO_HUB_Y },
       pointB: { x: 0, y: 0 },
-      length: 28,
-      stiffness: 0.62,
-      damping: 0.12,
-      label: "suspension:front",
+      length: 0,
+      stiffness: 1,
+      label: "bike:front-hub",
     });
-    this.rearSuspension = Constraint.create({
+    this.rearHubMount = Constraint.create({
       bodyA: this.chassis,
       bodyB: this.rearWheel,
-      pointA: { x: -34, y: 6 },
+      pointA: { x: -WHEEL_HALFBASE, y: FRAME_TO_HUB_Y },
       pointB: { x: 0, y: 0 },
-      length: 28,
-      stiffness: 0.62,
-      damping: 0.12,
-      label: "suspension:rear",
-    });
-    this.wheelbase = Constraint.create({
-      bodyA: this.frontWheel,
-      bodyB: this.rearWheel,
-      length: 68,
-      stiffness: 0.96,
-      damping: 0.18,
-      label: "bike:wheelbase",
+      length: 0,
+      stiffness: 1,
+      label: "bike:rear-hub",
     });
     Composite.add(this.engine.world, [
       this.chassis,
       this.frontWheel,
       this.rearWheel,
-      this.frontSuspension,
-      this.rearSuspension,
-      this.wheelbase,
+      this.frontHubMount,
+      this.rearHubMount,
     ]);
     this.grounded = true;
     this.previousGrounded = true;
@@ -357,9 +348,9 @@ export class BikePhysics {
   }
 
   private placeBike(x: number, ground: number): void {
-    const frontX = x + 34;
-    const rearX = x - 34;
-    Body.setPosition(this.chassis, { x, y: ground - 54 });
+    const frontX = x + WHEEL_HALFBASE;
+    const rearX = x - WHEEL_HALFBASE;
+    Body.setPosition(this.chassis, { x, y: ground - WHEEL_RADIUS - FRAME_TO_HUB_Y });
     Body.setPosition(this.frontWheel, { x: frontX, y: this.course.heightAt(frontX) - WHEEL_RADIUS });
     Body.setPosition(this.rearWheel, { x: rearX, y: this.course.heightAt(rearX) - WHEEL_RADIUS });
     Body.setAngle(this.chassis, 0);
