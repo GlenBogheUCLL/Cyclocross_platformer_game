@@ -28,6 +28,8 @@ const SURFACE_LABELS: Record<SurfaceId, string> = {
   stairs: "STAIRS · RUN-UP",
   wood: "WOODEN FLYOVER",
   rock: "TECHNICAL",
+  snow: "PACKED SNOW",
+  ice: "ICE PATCH",
 };
 
 export class CourseBuilder {

@@ -345,6 +345,7 @@ export class Bike {
       surface.id === "stairs" && uphillGrade > BIKE_CONFIG.stairSlopeThreshold;
     const bogTerrain = surface.id === "mud" || surface.id === "sand";
     let driveSpeedPenalty = 0;
+    const iceSprint = surface.id === "ice" && sprinting;
     if (surface.id === "stairs") {
       if (uphillGrade < -BIKE_CONFIG.stairSlopeThreshold) {
         velocity +=
@@ -366,6 +367,7 @@ export class Bike {
         velocity +=
           pedalAcceleration *
           surface.grip *
+          (iceSprint ? BIKE_CONFIG.iceSprintTractionScale : 1) *
           driveSpeedPenalty *
           (input.pedalPowerScale ?? 1) *
           deltaScale;
@@ -382,7 +384,8 @@ export class Bike {
       const angular =
         Math.min(
           BIKE_CONFIG.maxWheelAngularVelocity,
-          Math.abs(velocity) / BIKE_CONFIG.wheelRadius + pedalSpin,
+          Math.abs(velocity) / BIKE_CONFIG.wheelRadius +
+            (iceSprint ? BIKE_CONFIG.iceSprintWheelSpinAngularVelocity : pedalSpin),
         );
       Body.setAngularVelocity(this.rearWheel, angular);
     } else if (stairUphill) {
@@ -392,7 +395,11 @@ export class Bike {
       velocity =
         Math.abs(velocity) < kmhToGameSpeed(BIKE_CONFIG.brakeStopSpeedKmh)
           ? 0
-          : velocity - Math.sign(velocity) * BIKE_CONFIG.brakeAcceleration * deltaScale;
+          : velocity -
+            Math.sign(velocity) *
+              BIKE_CONFIG.brakeAcceleration *
+              (surface.brakeMultiplier ?? 1) *
+              deltaScale;
     }
 
     const reverseSpeedLimit = kmhToGameSpeed(BIKE_CONFIG.reverseSpeedLimitKmh);

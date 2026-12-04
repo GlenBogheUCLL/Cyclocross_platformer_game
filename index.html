@@ -19,7 +19,7 @@
           <span class="brand-mark">M</span>
           <span>MUDLINE<span class="brand-period">.</span></span>
         </a>
-        <div class="topbar-course"><span class="live-dot"></span> CROSS COUNTRY · STAGE 01</div>
+        <div class="topbar-course"><span class="live-dot"></span><span id="course-label">CHOOSE YOUR COURSE</span></div>
         <button id="pause-button" class="icon-button" type="button" aria-label="Pause race" title="Pause (Esc)">
           <span class="pause-icon"></span>
         </button>
@@ -73,22 +73,14 @@
       <div id="toast" class="toast" aria-live="polite"></div>
 
       <section id="home-overlay" class="overlay" aria-labelledby="home-title">
-        <div class="overlay-panel home-panel">
-          <div class="eyebrow"><span class="eyebrow-line"></span> YOUR RACE. YOUR LINE.</div>
-          <h1 id="home-title">RIDE THE<br /><em>MUDLINE.</em></h1>
+        <div class="overlay-panel home-panel course-select-panel">
+          <div class="eyebrow"><span class="eyebrow-line"></span> FOUR COURSES · FOUR LINES</div>
+          <h1 id="home-title">PICK YOUR<br /><em>COURSE.</em></h1>
           <p class="hero-copy">
-            A full-send cyclocross time trial. Carry your speed, pick your moment, and get off the bike when the course gets mean.
+            Four made-up cyclocross legends. Choose a course to load its terrain and start the clock.
           </p>
-          <div class="feature-row">
-            <div><span class="feature-icon">01</span><span>PHYSICS-DRIVEN<br />TWO-WHEEL RIDING</span></div>
-            <div><span class="feature-icon">02</span><span>RIDE OR<br />SHOULDER-CARRY</span></div>
-            <div><span class="feature-icon">03</span><span>ONE LONG<br />RACE COURSE</span></div>
-          </div>
-          <button id="start-button" class="primary-button" type="button">
-            <span>START TIME TRIAL</span><span class="button-arrow">↗</span>
-          </button>
-          <p class="micro-copy">NO DOWNLOAD · NO ART PACKS · JUST RIDE</p>
-          <div class="best-time">PERSONAL BEST <strong id="home-best-time">—:—.—</strong></div>
+          <div id="course-list" class="course-grid" aria-label="Available courses"></div>
+          <p class="micro-copy">PERSONAL RECORDS ARE SAVED SEPARATELY FOR EACH COURSE</p>
         </div>
         <div class="overlay-aside">
           <span class="aside-index">FIELD NOTES / 001</span>
@@ -104,6 +96,7 @@
           <p class="hero-copy">The clock is stopped. Your line is still there.</p>
           <button id="resume-button" class="primary-button" type="button"><span>BACK TO IT</span><span class="button-arrow">↗</span></button>
           <button id="restart-button" class="text-button" type="button">RESTART THIS RUN</button>
+          <button id="change-course-pause" class="text-button" type="button">CHANGE COURSE</button>
         </div>
       </section>
 
@@ -128,6 +121,7 @@
           </div>
           <p id="finish-message" class="hero-copy">A clean run. There's always a faster line.</p>
           <button id="again-button" class="primary-button" type="button"><span>RIDE AGAIN</span><span class="button-arrow">↗</span></button>
+          <button id="change-course-finish" class="text-button" type="button">CHANGE COURSE</button>
         </div>
       </section>
 

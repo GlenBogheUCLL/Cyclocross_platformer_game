@@ -39,6 +39,8 @@ export const PHYSICS_CONFIG = {
     regularPedalAcceleration: 0.055,
     sprintPedalAcceleration: 0.16,
     bogPedalAcceleration: 0.22,
+    iceSprintTractionScale: 0.22,
+    iceSprintWheelSpinAngularVelocity: 0.52,
     regularPedalSpin: 0.16,
     bogPedalSpin: 0.16,
     maxWheelAngularVelocity: 0.56,
@@ -130,6 +132,7 @@ export interface SurfacePhysicsTuning {
   runningSprintTopSpeedKmh: number;
   staminaDrainMultiplier: number;
   terrainEffortMultiplier: number;
+  brakeMultiplier?: number;
 }
 
 export const SURFACE_PHYSICS: Record<SurfaceId, SurfacePhysicsTuning> = {
@@ -202,5 +205,26 @@ export const SURFACE_PHYSICS: Record<SurfaceId, SurfacePhysicsTuning> = {
     runningSprintTopSpeedKmh: 16,
     staminaDrainMultiplier: 1,
     terrainEffortMultiplier: 1,
+  },
+  snow: {
+    grip: 0.93,
+    rollingRetentionPerSecond: 0.94,
+    ridingTopSpeedKmh: 27,
+    sprintTopSpeedKmh: 39,
+    runningTopSpeedKmh: 14,
+    runningSprintTopSpeedKmh: 18,
+    staminaDrainMultiplier: 1.15,
+    terrainEffortMultiplier: 1.1,
+  },
+  ice: {
+    grip: 0.34,
+    rollingRetentionPerSecond: 0.99,
+    ridingTopSpeedKmh: 32,
+    sprintTopSpeedKmh: 43,
+    runningTopSpeedKmh: 12,
+    runningSprintTopSpeedKmh: 16,
+    staminaDrainMultiplier: 1.25,
+    terrainEffortMultiplier: 1.2,
+    brakeMultiplier: 0.32,
   },
 };

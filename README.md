@@ -42,9 +42,10 @@ The HUD stamina bar drains while pedaling, sprinting, running, or pushing uphill
 
 ## What is in the game
 
-- A multi-section time-trial course: start straight, rolling meadow, a rideable raised wooden flyover, deep mud, sand pit, a stepped run-up, technical descent, forest line, and finish sprint.
+- A course selector with four distinct parody time trials: **Gavere-Mudburg** (deep Belgian mud), **Zon-Hoven Bowl** (quarry sand), **Val-di-Cold** (snow and ice), and **Night-Gem Cross** (fast floodlit hardpack). Each card shows its theme, difficulty, target time, and that course's saved personal best; change courses from the pause or finish screen.
 - A Matter.js bike made from a stiff chassis and two independently colliding wheels. Hubs stay fixed to the frame; tire collisions provide the arcade-scale ground response without a bouncing suspension system.
 - Momentum-based riding with surface-specific pedaling targets and rolling resistance: firm-ground cruising reaches 28–29 km/h, sprint attacks reach 42–45 km/h, and deep mud or sand settles to a 9 km/h riding cap. Entry speed carries into mud and sand, then continuous rolling resistance bleeds it away; carrying the bike runs at 12.5–13 km/h in these boggy sections and gives a clear dismount warning below 12 km/h. Other running surfaces target 13–16 km/h and sprint at up to 20 km/h. Slope gravity accelerates descents up to 55 km/h. Stairs have a smooth physics incline with separate square step visuals; the collision ramp reaches the final tread at the same height and position before the level landing. Runners climb them at a steady 10 km/h; bikes lose forward momentum uphill, while descending bikes get light wheel chatter. Braking, bunny-hops, ground weight shifts, wheelies, air pitch control, and slope-sensitive landings are supported.
+- Snow uses a pale alpine palette and snowy mountain/pine scenery. Packed snow is tuned to about 80% effective grip; ice preserves momentum but reduces braking and makes full sprint torque spin the rear wheel, shown in the HUD.
 - A stamina bar that drains while pedaling, sprinting, running, and climbing. Mud and sand pedaling costs 2.75× the firm-ground pedaling rate; running in those sections costs less stamina, and reaching zero sharply reduces bike torque there.
 - A riding/running state switch with consistent jersey/shorts colors, an upright running pose with frame-height torso and legs, and the bike's matching frame and wheel geometry carried across the rider's shoulder. Running sprint, barrier vaults, and mud immunity are supported. Dismount with `E` to carry the bike up the stairs; its smooth ramp collider avoids snagging, while the rider holds a steady climbing pace.
 - A tall, suspended wooden flyover over a grassy lower ground, built into the terrain collision profile so the bike can ride up to its elevated plank deck and descend the other side.
@@ -56,17 +57,20 @@ The HUD stamina bar drains while pedaling, sprinting, running, or pushing uphill
 ```text
 index.html                  Game shell, HUD, overlays, and touch controls
 src/
-  main.ts                   Browser entry point and active course selector
+  main.ts                   Browser entry point; starts the registered course menu
   styles.css                Responsive interface and visual styling
   config/
     physicsConfig.ts        Shared movement, surface, jump, and stamina tuning
-    themeConfig.ts          Mud, sand, and snow palettes and backgrounds
+    themeConfig.ts          Mud, sand, snow, and night palettes and backgrounds
   entities/
     Bike.ts                 Matter.js bike assembly and bike movement physics
     Rider.ts                Riding/running state, running movement, and stamina
   levels/
-    testCourse.ts           Current Mudline course blueprint
-    sandCourse.ts           Alternate sand-themed sample course
+    index.ts                Four-course registry and selector metadata
+    gavereMudburg.ts        Deep-mud classic
+    zonHovenBowl.ts         Sand-quarry course
+    valDiCold.ts            Alpine snow and ice course
+    nightGemCross.ts        Floodlit hardpack course
   world/
     CourseBuilder.ts        Builds terrain and validates segment seams
     blueprint.ts            Declarative course and segment types
@@ -88,13 +92,13 @@ src/
 
 ## Architecture notes
 
-- **Race flow:** `Game` owns the race phases (`home`, `countdown`, `racing`, `paused`, `crashed`, and `finished`) and coordinates physics, input, scoring, and UI. A crash can be recovered at the last checkpoint; the run clock continues and recovery adds five seconds.
+- **Race flow:** `Game` owns the course selector and race phases (`home`, `countdown`, `racing`, `paused`, `crashed`, and `finished`) and coordinates physics, input, scoring, and UI. Selecting a card builds a fresh `CourseBuilder` and bike/rider pair before the countdown. A crash can be recovered at the last checkpoint; the run clock continues and recovery adds five seconds.
 - **Bike and rider:** `Bike` owns the Matter.js engine, chassis, wheels, and riding physics. `Rider` owns the `RIDING`/`RUNNING` state, runner body, sprint recovery lockout, and stamina drain. Dismounting stores the bike bodies outside collisions; mounting restores them at the runner's position.
 - **Course building:** Each level exports a `CourseBlueprint`: an ordered array of prop entries plus checkpoint, collectible, and obstacle metadata. `CourseBuilder` invokes each prop at the current `(x, y)`, advances to its returned endpoint, and throws if adjoining terrain segments do not meet. Props return `{ segments, obstacles, endX, endY }`, so their outputs can be composed without gaps.
-- **Reusable props:** `FlatSegment`, `MudPit`, `SandPit`, `Stairs`, `Planks`, and `Flyover` live in `world/props/`. Mud and sand intensity is in the range `0..1`; it scales grip, rolling retention, riding speed, and pedaling effort. Stairs keep a smooth collision ramp and scale their separate visual treads to the requested dimensions.
+- **Reusable props:** `FlatSegment`, `MudPit`, `SandPit`, `Stairs`, `Planks`, and `Flyover` live in `world/props/`. Mud and sand intensity is in the range `0..1`; it scales grip, rolling retention, riding speed, and pedaling effort. Stairs keep a smooth collision ramp and scale their separate visual treads to the requested dimensions. Use a profiled segment with `surface: "ice"` to add an ice patch.
 - **Physics tuning:** `config/physicsConfig.ts` centralizes movement, drag, jump, and stamina values. The surface table is shared by the physics and course builder; the game maps 45 world pixels to one meter and applies slope acceleration with `sin(slope)`.
-- **Themes and course selection:** `config/themeConfig.ts` defines MUD, SAND, and SNOW surface palettes, backgrounds, and grip multipliers. `levels/testCourse.ts` is the current course and `levels/sandCourse.ts` is an alternate blueprint. In `src/main.ts`, select `courses.mud` or `courses.sand` in `activeCourse` to switch them; `Game` accepts any `CourseBlueprint`.
+- **Themes and course selection:** `config/themeConfig.ts` defines MUD, SAND, SNOW, and NIGHT_HARDPACK palettes and backgrounds. The selector loads entries from `levels/index.ts`; to add or remove a playable course, create a blueprint in `levels/` and register its metadata and blueprint in `COURSES`. `src/main.ts` passes that registry to `Game`.
 - **Rendering:** Canvas draws the scenery, track, bike, and rider without external art. The HTML document owns accessible HUD/overlay controls and CSS adapts them to smaller screens.
-- **Personal best:** The fastest completed time is stored in this browser's `localStorage`; it is not uploaded.
+- **Personal best:** The fastest completed time for each course is stored separately in this browser's `localStorage`; it is not uploaded.
 
 See [AGENTS.md](./AGENTS.md) for the code standards and documentation requirements contributors and AI agents should follow.

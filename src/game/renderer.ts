@@ -45,6 +45,7 @@ export class Renderer {
     ctx.restore();
 
     this.drawSpeedEffects(game);
+    this.drawSnowfall(game);
     this.drawGrain();
   }
 
@@ -68,6 +69,11 @@ export class Renderer {
     sky.addColorStop(1, background.sky[3]);
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, game.width, game.height);
+
+    if (background.nightLighting) {
+      this.drawFloodlights(game, background.glow);
+      return;
+    }
 
     const glowX = game.width * 0.73;
     const glowY = game.height * 0.22;
@@ -131,9 +137,59 @@ export class Renderer {
       ctx.lineTo(screenX + height * 0.31, baseline - height * 0.2);
       ctx.closePath();
       ctx.fill();
+      if (background.snowfall) {
+        ctx.fillStyle = "rgba(255,255,255,.82)";
+        ctx.beginPath();
+        ctx.moveTo(screenX, baseline - height);
+        ctx.lineTo(screenX - height * 0.12, baseline - height * 0.61);
+        ctx.lineTo(screenX + height * 0.12, baseline - height * 0.61);
+        ctx.closePath();
+        ctx.fill();
+      }
       ctx.fillStyle = "rgba(208,219,164,.18)";
       ctx.beginPath();
       ctx.arc(screenX - height * 0.08, baseline - height * 0.65, 8, 0, TWO_PI);
+      ctx.fill();
+    }
+  }
+
+  private drawFloodlights(game: GameSnapshot, glowColor: string): void {
+    const ctx = this.context;
+    const spacing = 520;
+    const first = Math.floor(game.cameraX / spacing) * spacing - spacing;
+    const baseY = game.height * 0.68;
+
+    for (let worldX = first; worldX < game.cameraX + game.width + spacing; worldX += spacing) {
+      const screenX = worldX - game.cameraX;
+      const lampY = game.height * (0.18 + (Math.sin(worldX * 0.013) + 1) * 0.025);
+      const glow = ctx.createRadialGradient(screenX, lampY, 2, screenX, lampY, game.height * 0.48);
+      glow.addColorStop(0, glowColor);
+      glow.addColorStop(1, "rgba(255,239,190,0)");
+      ctx.fillStyle = glow;
+      ctx.fillRect(screenX - game.height * 0.48, 0, game.height * 0.96, baseY);
+
+      ctx.strokeStyle = "rgba(169,185,173,.68)";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(screenX, baseY);
+      ctx.lineTo(screenX, lampY + 9);
+      ctx.lineTo(screenX + 16, lampY + 9);
+      ctx.stroke();
+      ctx.fillStyle = "#fff4d2";
+      ctx.fillRect(screenX + 12, lampY + 5, 9, 7);
+    }
+  }
+
+  private drawSnowfall(game: GameSnapshot): void {
+    if (!getTheme(game.theme).background.snowfall) return;
+    const ctx = this.context;
+    const width = game.width + 20;
+    ctx.fillStyle = "rgba(255,255,255,.62)";
+    for (let index = 0; index < 48; index += 1) {
+      const x = ((index * 137 - game.cameraX * 0.22 + game.elapsed * 16) % width + width) % width - 10;
+      const y = (index * 83 + game.elapsed * (18 + index % 12)) % game.height;
+      ctx.beginPath();
+      ctx.arc(x, y, index % 5 === 0 ? 2 : 1, 0, TWO_PI);
       ctx.fill();
     }
   }

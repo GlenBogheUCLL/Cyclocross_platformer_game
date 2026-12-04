@@ -2,17 +2,23 @@ import { Body } from "matter-js";
 import { PHYSICS_CONFIG } from "../config/physicsConfig";
 import { Bike } from "../entities/Bike";
 import { Rider } from "../entities/Rider";
-import type { CourseBlueprint } from "../world/blueprint";
+import { COURSES, type CourseDefinition } from "../levels";
 import { CourseBuilder } from "../world/CourseBuilder";
-import { TEST_COURSE } from "../levels/testCourse";
 import { InputController } from "./input";
 import { Renderer } from "./renderer";
-import type { Checkpoint, GameSnapshot, RacePhase } from "./types";
+import type { Checkpoint, GameSnapshot, RacePhase, RaceThemeId } from "./types";
 import { gameSpeedToKmh } from "./units";
 
-const BEST_TIME_KEY = "mudline:best-time:v1";
+const BEST_TIME_KEY_PREFIX = "mudline:best-time:v2:";
+const LEGACY_BEST_TIME_KEY = "mudline:best-time:v1";
 const FIXED_STEP_MS = 1000 / PHYSICS_CONFIG.world.simulationStepsPerSecond;
 const MUD_SAND_DISMOUNT_THRESHOLD_KMH = PHYSICS_CONFIG.stamina.mudSandDismountThresholdKmh;
+const THEME_LABELS: Record<RaceThemeId, string> = {
+  MUD: "MUD",
+  SAND: "SAND",
+  SNOW: "SNOW",
+  NIGHT_HARDPACK: "NIGHT",
+};
 
 function required<T extends Element>(selector: string): T {
   const element = document.querySelector<T>(selector);
@@ -37,13 +43,17 @@ function formatTime(seconds: number, includeHours = false): string {
 }
 
 export class Game {
-  private readonly course: CourseBuilder;
-  private readonly rider = new Rider();
-  private readonly physics: Bike;
+  private readonly courses: readonly CourseDefinition[];
+  private selectedCourse: CourseDefinition;
+  private course: CourseBuilder;
+  private rider = new Rider();
+  private physics: Bike;
   private readonly input = new InputController();
   private readonly renderer: Renderer;
   private readonly ui = {
     home: required<HTMLElement>("#home-overlay"),
+    courseList: required<HTMLElement>("#course-list"),
+    courseLabel: required<HTMLElement>("#course-label"),
     pause: required<HTMLElement>("#pause-overlay"),
     crash: required<HTMLElement>("#crash-overlay"),
     finish: required<HTMLElement>("#finish-overlay"),
@@ -67,7 +77,6 @@ export class Game {
     penalty: required<HTMLElement>("#time-penalty"),
     split: required<HTMLElement>("#split-value"),
     status: required<HTMLElement>("#run-status"),
-    homeBest: required<HTMLElement>("#home-best-time"),
     finishTime: required<HTMLElement>("#finish-time"),
     finishScore: required<HTMLElement>("#finish-score"),
     finishBest: required<HTMLElement>("#finish-best"),
@@ -101,19 +110,23 @@ export class Game {
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
-    courseBlueprint: CourseBlueprint = TEST_COURSE,
+    courses: readonly CourseDefinition[] = COURSES,
   ) {
-    this.course = new CourseBuilder(courseBlueprint);
+    if (courses.length === 0) throw new Error("At least one course must be registered.");
+    this.courses = courses;
+    this.selectedCourse = courses[0]!;
+    this.course = new CourseBuilder(this.selectedCourse.blueprint);
     this.physics = new Bike(this.course, this.rider);
     this.lastCheckpoint = this.course.checkpoints[0]!;
     this.renderer = new Renderer(canvas);
     this.bindUi();
-    this.readBestTime();
+    this.renderCourseCards();
+    this.updateCourseLabel();
     this.resize();
     window.addEventListener("resize", this.resize);
     window.addEventListener("mudline:pause", this.pauseFromEvent);
     this.setOverlayVisibility();
-    this.updateHud(true);
+    this.updateHud();
   }
 
   start(): void {
@@ -168,7 +181,7 @@ export class Game {
     if (this.phase === "racing" || this.phase === "crashed") this.updateCamera();
     if (timestampDue(this.lastUiUpdate, performance.now(), 90)) {
       this.lastUiUpdate = performance.now();
-      this.updateHud(false);
+      this.updateHud();
     }
   }
 
@@ -391,7 +404,7 @@ export class Game {
     this.renderer.render(snapshot);
   }
 
-  private updateHud(force: boolean): void {
+  private updateHud(): void {
     const x = this.physics.riderX;
     const surface = this.course.surfaceAt(x);
     const speed = this.physics.bikeState.speed;
@@ -428,24 +441,27 @@ export class Game {
     this.ui.staminaCard.classList.toggle("stamina-bogged", bogged);
     this.ui.state.textContent = this.physics.riderMode === "riding" ? "ON BIKE" : "CARRYING BIKE";
     this.ui.surface.textContent = surface.label;
-    this.ui.traction.textContent = bogged
-      ? "BOGGED · RUN FASTER"
-      : this.physics.riderMode === "running"
-        ? "MUD IMMUNITY"
-        : this.course.zoneAt(x).surface === "mud"
-          ? `DRAG ${Math.round((1 - surface.rollingRetentionPerSecond) * 1000) / 10}%`
-          : `GRIP ${Math.round(surface.grip * 100)}%`;
+    this.ui.traction.textContent =
+      surface.id === "ice" && this.physics.bikeState.sprinting
+        ? "REAR WHEEL SPIN"
+        : bogged
+          ? "BOGGED · RUN FASTER"
+          : this.physics.riderMode === "running" && (surface.id === "mud" || surface.id === "sand")
+            ? "MUD IMMUNITY"
+            : surface.id === "mud" || surface.id === "sand"
+              ? `DRAG ${Math.round((1 - surface.rollingRetentionPerSecond) * 1000) / 10}%`
+              : `GRIP ${Math.round(surface.grip * 100)}%`;
     this.ui.score.textContent = String(this.score).padStart(5, "0");
     this.ui.combo.textContent = this.combo > 1 ? `${this.combo}× LINE STREAK` : "";
     this.ui.progress.style.width = `${progress * 100}%`;
     this.ui.marker.style.left = `${progress * 100}%`;
     this.ui.checkpoint.textContent = this.lastCheckpoint.id === 1 ? "START SECTION" : `CHECKPOINT ${String(this.lastCheckpoint.id).padStart(2, "0")}`;
     this.ui.penalty.textContent = this.penalty > 0 ? `+${this.penalty}.0` : "";
-    this.ui.split.textContent = `BEST ${this.getBestTime() === null ? "—:—" : formatTime(this.getBestTime()!, false)}`;
+    const best = this.getBestTime();
+    this.ui.split.textContent = `BEST ${best === null ? "—:—" : formatTime(best, false)}`;
     this.ui.pauseButton.disabled = this.phase === "home" || this.phase === "finished";
     const zone = this.course.zoneAt(x);
     this.ui.status.textContent = this.phase === "home" ? "READY AT THE LINE" : `${zone.label} · ${Math.round(progress * 100)}%`;
-    if (force) this.ui.homeBest.textContent = this.getBestTime() === null ? "—:—.—" : formatTime(this.getBestTime()!);
   }
 
   private updateFinishScreen(): void {
@@ -454,25 +470,90 @@ export class Game {
     this.ui.finishScore.textContent = String(this.score).padStart(5, "0");
     this.ui.finishBest.textContent = best === null ? "—:—.—" : formatTime(best);
     this.ui.finishMessage.textContent =
-      best !== null && this.elapsed <= best
+      best !== null && this.elapsed + this.penalty <= best
         ? "Personal best. That line was yours."
         : "A clean run. There's always a faster line.";
-    this.ui.homeBest.textContent = best === null ? "—:—.—" : formatTime(best);
   }
 
   private bindUi(): void {
-    required<HTMLButtonElement>("#start-button").addEventListener("click", () => this.beginRace());
     required<HTMLButtonElement>("#resume-button").addEventListener("click", () => this.resume());
     required<HTMLButtonElement>("#restart-button").addEventListener("click", () => this.beginRace());
     required<HTMLButtonElement>("#crash-restart-button").addEventListener("click", () => this.beginRace());
     required<HTMLButtonElement>("#recover-button").addEventListener("click", () => this.recover());
     required<HTMLButtonElement>("#again-button").addEventListener("click", () => this.beginRace());
+    required<HTMLButtonElement>("#change-course-pause").addEventListener("click", () => this.changeCourse());
+    required<HTMLButtonElement>("#change-course-finish").addEventListener("click", () => this.changeCourse());
     this.ui.pauseButton.addEventListener("click", () => this.pause());
     window.addEventListener("keydown", (event) => {
-      if (event.code === "Enter" && this.phase === "home") this.beginRace();
       if (event.code === "KeyR" && this.phase === "crashed") this.recover();
       if (event.code === "KeyR" && (this.phase === "racing" || this.phase === "paused")) this.beginRace();
     });
+  }
+
+  private renderCourseCards(): void {
+    this.ui.courseList.replaceChildren();
+    for (const course of this.courses) {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "course-card";
+      card.setAttribute(
+        "aria-label",
+        `Start ${course.name}, ${THEME_LABELS[course.theme]} theme, ${course.difficulty} difficulty`,
+      );
+
+      const heading = document.createElement("span");
+      heading.className = "course-card-heading";
+      const themeBadge = document.createElement("span");
+      themeBadge.className = "course-theme-badge";
+      themeBadge.textContent = THEME_LABELS[course.theme];
+      const difficulty = document.createElement("span");
+      difficulty.className = "course-difficulty";
+      difficulty.textContent = course.difficulty;
+      heading.append(themeBadge, difficulty);
+
+      const name = document.createElement("strong");
+      name.className = "course-card-name";
+      name.textContent = course.name;
+
+      const description = document.createElement("span");
+      description.className = "course-card-description";
+      description.textContent = course.description;
+
+      const meta = document.createElement("span");
+      meta.className = "course-card-meta";
+      const target = document.createElement("span");
+      target.textContent = `TARGET ${formatTime(course.targetTime, false)}`;
+      const record = document.createElement("span");
+      record.className = "course-card-record";
+      record.textContent = "BEST ";
+      const recordTime = document.createElement("strong");
+      const best = this.getBestTime(course.id);
+      recordTime.textContent = best === null ? "—:—.—" : formatTime(best);
+      record.append(recordTime);
+      meta.append(target, record);
+
+      const start = document.createElement("span");
+      start.className = "course-card-cta";
+      start.textContent = "START COURSE ↗";
+      card.append(heading, name, description, meta, start);
+      card.addEventListener("click", () => this.selectCourse(course));
+      this.ui.courseList.append(card);
+    }
+  }
+
+  private selectCourse(course: CourseDefinition): void {
+    this.selectedCourse = course;
+    this.rider = new Rider();
+    this.course = new CourseBuilder(course.blueprint);
+    this.physics = new Bike(this.course, this.rider);
+    this.lastCheckpoint = this.course.checkpoints[0]!;
+    this.updateCourseLabel();
+    this.beginRace();
+  }
+
+  private updateCourseLabel(): void {
+    this.ui.courseLabel.textContent =
+      `${THEME_LABELS[this.selectedCourse.theme]} · ${this.selectedCourse.name.toUpperCase()}`;
   }
 
   private beginRace(): void {
@@ -496,7 +577,17 @@ export class Game {
     this.airStyle = 0;
     this.ui.countdown.textContent = "3";
     this.setOverlayVisibility();
-    this.updateHud(true);
+    this.updateHud();
+  }
+
+  private changeCourse(): void {
+    if (this.phase !== "paused" && this.phase !== "finished") return;
+    this.phase = "home";
+    this.countdown = 0;
+    this.ui.countdown.textContent = "";
+    this.renderCourseCards();
+    this.setOverlayVisibility();
+    this.updateHud();
   }
 
   private pause(): void {
@@ -548,21 +639,23 @@ export class Game {
     this.height = Math.max(360, this.canvas.clientHeight);
   };
 
-  private getBestTime(): number | null {
-    const value = Number(window.localStorage.getItem(BEST_TIME_KEY));
-    return Number.isFinite(value) && value > 0 ? value : null;
-  }
-
-  private readBestTime(): void {
-    const best = this.getBestTime();
-    this.ui.homeBest.textContent = best === null ? "—:—.—" : formatTime(best);
+  private getBestTime(courseId = this.selectedCourse.id): number | null {
+    const stored = window.localStorage.getItem(`${BEST_TIME_KEY_PREFIX}${courseId}`);
+    const value = Number(stored);
+    if (stored !== null && Number.isFinite(value) && value > 0) return value;
+    if (courseId !== "gavere-mudburg") return null;
+    const legacy = Number(window.localStorage.getItem(LEGACY_BEST_TIME_KEY));
+    return Number.isFinite(legacy) && legacy > 0 ? legacy : null;
   }
 
   private saveBestTime(): void {
     const best = this.getBestTime();
     const finalTime = this.elapsed + this.penalty;
     if (best !== null && best <= finalTime) return;
-    window.localStorage.setItem(BEST_TIME_KEY, String(finalTime));
+    window.localStorage.setItem(
+      `${BEST_TIME_KEY_PREFIX}${this.selectedCourse.id}`,
+      String(finalTime),
+    );
   }
 
   private normalizeAngle(angle: number): number {

@@ -1,9 +1,18 @@
 import type { Body } from "matter-js";
 
-export type SurfaceId = "hardpack" | "grass" | "mud" | "sand" | "stairs" | "wood" | "rock";
+export type SurfaceId =
+  | "hardpack"
+  | "grass"
+  | "mud"
+  | "sand"
+  | "stairs"
+  | "wood"
+  | "rock"
+  | "snow"
+  | "ice";
 export type RiderMode = "riding" | "running";
 export type RacePhase = "home" | "countdown" | "racing" | "paused" | "crashed" | "finished";
-export type RaceThemeId = "MUD" | "SAND" | "SNOW";
+export type RaceThemeId = "MUD" | "SAND" | "SNOW" | "NIGHT_HARDPACK";
 
 export interface SurfaceDefinition {
   id: SurfaceId;
@@ -18,6 +27,7 @@ export interface SurfaceDefinition {
   runningSprintTopSpeedKmh: number;
   staminaDrainMultiplier: number;
   terrainEffortMultiplier: number;
+  brakeMultiplier?: number;
 }
 
 export interface TerrainPoint {
