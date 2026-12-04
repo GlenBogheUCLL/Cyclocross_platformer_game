@@ -16,8 +16,11 @@ export const SURFACES: Record<SurfaceId, SurfaceDefinition> = {
     color: "#bc9a67",
     accent: "#edc98b",
     grip: 0.92,
-    rollingDrag: 0.996,
-    pedalLimit: 8.8,
+    rollingRetentionPerSecond: 0.99,
+    ridingTopSpeedKmh: 29,
+    sprintTopSpeedKmh: 45,
+    runningTopSpeedKmh: 16,
+    runningSprintTopSpeedKmh: 20,
   },
   grass: {
     id: "grass",
@@ -25,8 +28,11 @@ export const SURFACES: Record<SurfaceId, SurfaceDefinition> = {
     color: "#4e7852",
     accent: "#91b97d",
     grip: 0.84,
-    rollingDrag: 0.994,
-    pedalLimit: 8.1,
+    rollingRetentionPerSecond: 0.97,
+    ridingTopSpeedKmh: 28,
+    sprintTopSpeedKmh: 42,
+    runningTopSpeedKmh: 16,
+    runningSprintTopSpeedKmh: 20,
   },
   mud: {
     id: "mud",
@@ -34,8 +40,11 @@ export const SURFACES: Record<SurfaceId, SurfaceDefinition> = {
     color: "#544332",
     accent: "#a78658",
     grip: 0.52,
-    rollingDrag: 0.955,
-    pedalLimit: 6.8,
+    rollingRetentionPerSecond: 0.78,
+    ridingTopSpeedKmh: 9,
+    sprintTopSpeedKmh: 9,
+    runningTopSpeedKmh: 12.5,
+    runningSprintTopSpeedKmh: 13,
   },
   sand: {
     id: "sand",
@@ -43,17 +52,23 @@ export const SURFACES: Record<SurfaceId, SurfaceDefinition> = {
     color: "#c5a36d",
     accent: "#f1d59a",
     grip: 0.66,
-    rollingDrag: 0.983,
-    pedalLimit: 7.1,
+    rollingRetentionPerSecond: 0.88,
+    ridingTopSpeedKmh: 9,
+    sprintTopSpeedKmh: 9,
+    runningTopSpeedKmh: 12.5,
+    runningSprintTopSpeedKmh: 13,
   },
   stairs: {
     id: "stairs",
     label: "STAIRS · RUN-UP",
     color: "#766e56",
     accent: "#d0bd8f",
-    grip: 0.78,
-    rollingDrag: 0.991,
-    pedalLimit: 3.6,
+    grip: 0.96,
+    rollingRetentionPerSecond: 0.94,
+    ridingTopSpeedKmh: 8,
+    sprintTopSpeedKmh: 8,
+    runningTopSpeedKmh: 10,
+    runningSprintTopSpeedKmh: 13,
   },
   wood: {
     id: "wood",
@@ -61,8 +76,11 @@ export const SURFACES: Record<SurfaceId, SurfaceDefinition> = {
     color: "#805a3b",
     accent: "#d0a06a",
     grip: 0.88,
-    rollingDrag: 0.996,
-    pedalLimit: 8.4,
+    rollingRetentionPerSecond: 0.99,
+    ridingTopSpeedKmh: 29,
+    sprintTopSpeedKmh: 45,
+    runningTopSpeedKmh: 16,
+    runningSprintTopSpeedKmh: 20,
   },
   rock: {
     id: "rock",
@@ -70,8 +88,11 @@ export const SURFACES: Record<SurfaceId, SurfaceDefinition> = {
     color: "#777b6c",
     accent: "#c3c4a9",
     grip: 0.72,
-    rollingDrag: 0.987,
-    pedalLimit: 7.3,
+    rollingRetentionPerSecond: 0.91,
+    ridingTopSpeedKmh: 25,
+    sprintTopSpeedKmh: 38,
+    runningTopSpeedKmh: 13,
+    runningSprintTopSpeedKmh: 16,
   },
 };
 
@@ -86,11 +107,9 @@ function stairRunUpPoints(): TerrainPoint[] {
   let x = 6380;
   let y = 550;
 
-  // Shallow collision ramps let the runner climb while the renderer squares off each riser.
   for (let step = 0; step < 16; step += 1) {
-    x += 35;
+    x += 55;
     result.push({ x, y });
-    x += 20;
     y -= 12;
     result.push({ x, y });
   }
@@ -120,7 +139,8 @@ export class Course {
       surface: "stairs",
       start: 6250,
       end: 7850,
-      points: stairRunUpPoints(),
+      points: points(6250, 550, [[6380, 550], [7260, 358], [7600, 358], [7850, 438]]),
+      visualPoints: stairRunUpPoints(),
     },
     { id: "technical-descent", label: "THE TECHNICAL DESCENT", surface: "rock", start: 7850, end: 10200, points: points(7850, 438, [[8100, 462], [8320, 500], [8510, 552], [8700, 590], [8940, 575], [9170, 610], [9420, 580], [9700, 596], [9950, 570], [10200, 585]]) },
     { id: "forest-grass", label: "THE FOREST LINE", surface: "grass", start: 10200, end: 12100, points: points(10200, 585, [[10500, 570], [10850, 590], [11200, 570], [11550, 585], [11850, 565], [12100, 570]]) },

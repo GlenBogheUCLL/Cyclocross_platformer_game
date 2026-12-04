@@ -174,7 +174,7 @@ export class Renderer {
       }
 
       ctx.beginPath();
-      const visiblePoints = this.sampleZone(zone, left, right);
+      const visiblePoints = this.sampleZone(zone, left, right, zone.visualPoints ?? zone.points);
       if (visiblePoints.length < 2) continue;
       ctx.moveTo(visiblePoints[0]!.x, visiblePoints[0]!.y);
       for (let i = 1; i < visiblePoints.length; i += 1) {
@@ -265,10 +265,11 @@ export class Renderer {
     }
 
     for (const zone of zones.filter((item) => item.surface === "stairs")) {
-      for (let index = 2; index < zone.points.length - 2; index += 2) {
-        const treadStart = zone.points[index - 1]!;
-        const treadEnd = zone.points[index]!;
-        const riserEnd = zone.points[index + 1]!;
+      const steps = zone.visualPoints ?? zone.points;
+      for (let index = 2; index < steps.length - 2; index += 2) {
+        const treadStart = steps[index - 1]!;
+        const treadEnd = steps[index]!;
+        const riserEnd = steps[index + 1]!;
         if (treadEnd.x < cameraX - 100 || treadStart.x > cameraX + width + 100) continue;
 
         ctx.strokeStyle = "rgba(237,221,177,.82)";
@@ -835,16 +836,31 @@ export class Renderer {
     }
   }
 
-  private sampleZone(zone: TerrainZone, left: number, right: number): Array<{ x: number; y: number }> {
+  private sampleZone(
+    zone: TerrainZone,
+    left: number,
+    right: number,
+    profile: TerrainPoint[],
+  ): Array<{ x: number; y: number }> {
     const from = Math.max(zone.start, left);
     const to = Math.min(zone.end, right);
     if (from >= to) return [];
-    const step = 24;
-    const points = [{ x: from, y: this.zoneHeight(zone, from) }];
-    for (let x = Math.ceil(from / step) * step; x < to; x += step) {
-      points.push({ x, y: this.zoneHeight(zone, x) });
+    if (zone.visualPoints) {
+      const visiblePoints = profile.filter((point) => point.x >= from && point.x <= to);
+      if (visiblePoints[0]?.x !== from) {
+        visiblePoints.unshift({ x: from, y: this.pointsHeight(profile, from) });
+      }
+      if (visiblePoints[visiblePoints.length - 1]?.x !== to) {
+        visiblePoints.push({ x: to, y: this.pointsHeight(profile, to) });
+      }
+      return visiblePoints;
     }
-    points.push({ x: to, y: this.zoneHeight(zone, to) });
+    const step = 24;
+    const points = [{ x: from, y: this.pointsHeight(profile, from) }];
+    for (let x = Math.ceil(from / step) * step; x < to; x += step) {
+      points.push({ x, y: this.pointsHeight(profile, x) });
+    }
+    points.push({ x: to, y: this.pointsHeight(profile, to) });
     return points;
   }
 

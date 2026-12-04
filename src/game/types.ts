@@ -10,8 +10,11 @@ export interface SurfaceDefinition {
   color: string;
   accent: string;
   grip: number;
-  rollingDrag: number;
-  pedalLimit: number;
+  rollingRetentionPerSecond: number;
+  ridingTopSpeedKmh: number;
+  sprintTopSpeedKmh: number;
+  runningTopSpeedKmh: number;
+  runningSprintTopSpeedKmh: number;
 }
 
 export interface TerrainPoint {
@@ -26,6 +29,7 @@ export interface TerrainZone {
   start: number;
   end: number;
   points: TerrainPoint[];
+  visualPoints?: TerrainPoint[];
   underlay?: {
     surface: SurfaceId;
     points: TerrainPoint[];
@@ -62,6 +66,7 @@ export interface InputState {
   dismountPressed: boolean;
   sprint: boolean;
   bikeSprint: boolean;
+  pedalPowerScale?: number;
   lean: number;
   left: boolean;
   right: boolean;

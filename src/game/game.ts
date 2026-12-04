@@ -4,6 +4,7 @@ import { InputController } from "./input";
 import { BikePhysics } from "./physics";
 import { Renderer } from "./renderer";
 import type { Checkpoint, GameSnapshot, InputState, RacePhase, SurfaceDefinition } from "./types";
+import { gameSpeedToKmh } from "./units";
 
 const BEST_TIME_KEY = "mudline:best-time:v1";
 const FIXED_STEP_MS = 1000 / 60;
@@ -12,6 +13,13 @@ const SPRINT_RECOVERY_THRESHOLD = 25;
 const SPRINT_STAMINA_DRAIN = 22;
 const CLIMB_STAMINA_DRAIN = 10;
 const STAMINA_RECOVERY_RATE = 16;
+const PEDAL_STAMINA_DRAIN = 1;
+const RUNNING_STAMINA_DRAIN = 0.5;
+const BOGGED_PEDAL_STAMINA_MULTIPLIER = 2.75;
+const BOGGED_RUNNING_STAMINA_DRAIN = 1.5;
+const BOGGED_RUNNING_SPRINT_STAMINA_DRAIN = 2;
+const MUD_SAND_DISMOUNT_THRESHOLD_KMH = 12;
+const EMPTY_BOG_PEDAL_POWER_SCALE = 0.15;
 
 function required<T extends Element>(selector: string): T {
   const element = document.querySelector<T>(selector);
@@ -373,20 +381,27 @@ export class Game {
     const x = this.physics.riderX;
     const surface = this.course.surfaceAt(x);
     const speed = this.physics.bikeState.speed;
-    const kmh = Math.max(0, Math.round(Math.abs(speed) * 7.4));
+    const speedKmh = gameSpeedToKmh(Math.abs(speed));
+    const kmh = Math.max(0, Math.round(speedKmh));
+    const bogTerrain = surface.id === "mud" || surface.id === "sand";
+    const bogged =
+      this.physics.riderMode === "riding" &&
+      bogTerrain &&
+      speedKmh < MUD_SAND_DISMOUNT_THRESHOLD_KMH;
     const progress = clamp(x / this.course.finishX, 0, 1);
     this.ui.timer.textContent = formatTime(this.elapsed + this.penalty);
     this.ui.speed.textContent = String(kmh).padStart(2, "0");
-    this.ui.speedFill.style.width = `${clamp(kmh / 74, 0, 1) * 100}%`;
+    this.ui.speedFill.style.width = `${clamp(kmh / 55, 0, 1) * 100}%`;
     const staminaPercent = Math.round(this.stamina);
     this.ui.staminaValue.textContent = `${staminaPercent}%`;
     this.ui.staminaFill.style.width = `${staminaPercent}%`;
     this.ui.staminaCard.setAttribute("aria-valuenow", String(staminaPercent));
+    const staminaText = this.sprintLockedUntilRecovery
+        ? `${staminaPercent}% stamina; sprint locked until ${SPRINT_RECOVERY_THRESHOLD}%`
+        : `${staminaPercent}% stamina`;
     this.ui.staminaCard.setAttribute(
       "aria-valuetext",
-      this.sprintLockedUntilRecovery
-        ? `${staminaPercent}% stamina; sprint locked until ${SPRINT_RECOVERY_THRESHOLD}%`
-        : `${staminaPercent}% stamina`,
+      bogged ? `${staminaText}; bogged down, running is faster` : staminaText,
     );
     this.ui.staminaStatus.textContent = this.sprintLockedUntilRecovery
       ? `RECOVER TO ${SPRINT_RECOVERY_THRESHOLD}%`
@@ -395,13 +410,15 @@ export class Game {
         : "READY";
     this.ui.staminaCard.classList.toggle("stamina-low", staminaPercent <= 25 && staminaPercent > 0);
     this.ui.staminaCard.classList.toggle("stamina-empty", staminaPercent === 0);
+    this.ui.staminaCard.classList.toggle("stamina-bogged", bogged);
     this.ui.state.textContent = this.physics.riderMode === "riding" ? "ON BIKE" : "CARRYING BIKE";
     this.ui.surface.textContent = surface.label;
-    this.ui.traction.textContent =
-      this.physics.riderMode === "running"
+    this.ui.traction.textContent = bogged
+      ? "BOGGED · RUN FASTER"
+      : this.physics.riderMode === "running"
         ? "MUD IMMUNITY"
         : this.course.zoneAt(x).surface === "mud"
-          ? `DRAG ${Math.round((1 - surface.rollingDrag) * 1000) / 10}%`
+          ? `DRAG ${Math.round((1 - surface.rollingRetentionPerSecond) * 1000) / 10}%`
           : `GRIP ${Math.round(surface.grip * 100)}%`;
     this.ui.score.textContent = String(this.score).padStart(5, "0");
     this.ui.combo.textContent = this.combo > 1 ? `${this.combo}× LINE STREAK` : "";
@@ -419,18 +436,41 @@ export class Game {
   private updateStamina(input: InputState, surface: SurfaceDefinition, slope: number): InputState {
     const running = this.physics.riderMode === "running";
     const movingForward = running ? input.pedal || input.right : input.pedal;
-    const sprintRequested = movingForward && (running ? input.sprint : input.bikeSprint);
+    const sprintRequested =
+      movingForward && (running ? input.sprint : surface.id !== "stairs" && input.bikeSprint);
     const sprinting = sprintRequested && !this.sprintLockedUntilRecovery && this.stamina > 0;
     const climbing = movingForward && slope < -0.08;
+    const bogTerrain = surface.id === "mud" || surface.id === "sand";
     const terrainMultiplier = surface.id === "mud" ? 1.8 : surface.id === "sand" ? 1.5 : 1;
+    const groundedBikePedaling =
+      !running &&
+      input.pedal &&
+      this.physics.isGrounded &&
+      surface.id !== "stairs";
+    const pedalDrain = groundedBikePedaling
+      ? PEDAL_STAMINA_DRAIN * (bogTerrain ? BOGGED_PEDAL_STAMINA_MULTIPLIER : 1)
+      : 0;
+    const runningDrain =
+      running && movingForward
+        ? bogTerrain
+          ? sprinting
+            ? BOGGED_RUNNING_SPRINT_STAMINA_DRAIN
+            : BOGGED_RUNNING_STAMINA_DRAIN
+          : sprinting
+            ? SPRINT_STAMINA_DRAIN
+            : RUNNING_STAMINA_DRAIN
+        : 0;
+    const bikeSprintDrain = !running && sprinting ? SPRINT_STAMINA_DRAIN * terrainMultiplier : 0;
     const exertionRate =
-      (sprinting ? SPRINT_STAMINA_DRAIN : 0) +
-      (climbing ? CLIMB_STAMINA_DRAIN : 0);
+      pedalDrain +
+      runningDrain +
+      bikeSprintDrain +
+      (climbing ? CLIMB_STAMINA_DRAIN * terrainMultiplier : 0);
 
     if (exertionRate > 0) {
       this.stamina = Math.max(
         0,
-        this.stamina - exertionRate * terrainMultiplier * (FIXED_STEP_MS / 1000),
+        this.stamina - exertionRate * (FIXED_STEP_MS / 1000),
       );
     } else {
       this.stamina = Math.min(
@@ -445,7 +485,16 @@ export class Game {
     }
 
     if (this.stamina > 0 && !this.sprintLockedUntilRecovery) return input;
-    return { ...input, sprint: false, bikeSprint: false };
+    const pedalPowerScale =
+      !running && bogTerrain && this.stamina === 0
+        ? EMPTY_BOG_PEDAL_POWER_SCALE
+        : undefined;
+    return {
+      ...input,
+      sprint: false,
+      bikeSprint: false,
+      ...(pedalPowerScale === undefined ? {} : { pedalPowerScale }),
+    };
   }
 
   private updateFinishScreen(): void {

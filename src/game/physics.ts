@@ -9,12 +9,22 @@ import {
 } from "matter-js";
 import type { Course } from "./course";
 import type { BikeState, InputState, RiderMode, SurfaceDefinition } from "./types";
+import { kmhToGameSpeed } from "./units";
 
 const WHEEL_RADIUS = 19;
 const WHEEL_HALFBASE = 34;
 const FRAME_TO_HUB_Y = 36;
 const FRAME_MASK = 0x0001;
 const WHEEL_MASK = 0x0001;
+const SLOPE_GRAVITY = 0.18;
+const MAX_DOWNHILL_SPEED_KMH = 55;
+const STAIR_UPHILL_RETENTION_PER_SECOND = 0.16;
+const STAIR_DOWNHILL_GRAVITY_SCALE = 0.55;
+const STAIR_STEP_WIDTH = 55;
+const STAIR_UPHILL_BUMP = 0.2;
+const STAIR_DOWNHILL_BUMP = 0.1;
+const EMPTY_BOG_PEDAL_POWER_SCALE = 0.15;
+const BOGGY_SPEED_APPROACH_PER_STEP = 0.14;
 
 export interface LandingEvent {
   airTime: number;
@@ -39,6 +49,7 @@ export class BikePhysics {
   private pendingLanding: LandingEvent | null = null;
   private lean = 0;
   private sprinting = false;
+  private stairStepIndex = -1;
 
   constructor(private readonly course: Course) {
     this.engine = Engine.create({
@@ -128,17 +139,86 @@ export class BikePhysics {
     this.previousGrounded = this.grounded;
     this.slope = terrainSlope;
     this.lean = this.mode === "riding" ? input.lean : 0;
-    this.sprinting = this.mode === "riding" && input.pedal && input.bikeSprint;
+    const startingBikeSpeed = this.chassis.velocity.x;
+    const bogTerrain = surface.id === "mud" || surface.id === "sand";
+    this.sprinting = this.mode === "riding" && input.pedal && input.bikeSprint && surface.id !== "stairs";
 
     if (this.mode === "riding") {
       this.updateBikeVelocity(input, surface, terrainSlope, deltaScale);
       this.updateBikeLean(input, deltaScale);
     } else {
-      this.updateRunnerVelocity(input, deltaScale);
+      this.updateRunnerVelocity(input, surface, terrainSlope, deltaScale);
     }
 
     Engine.update(this.engine, 1000 / 60 * deltaScale);
     this.updateGrounding();
+    if (this.mode === "riding" && bogTerrain && !input.brake && startingBikeSpeed > 0) {
+      const slopeAdjustedSpeed =
+        startingBikeSpeed + Math.sin(terrainSlope) * SLOPE_GRAVITY * deltaScale;
+      const rollingSpeedFloor =
+        slopeAdjustedSpeed * Math.pow(surface.rollingRetentionPerSecond, deltaScale / 60);
+      if (this.chassis.velocity.x < rollingSpeedFloor) {
+        Body.setVelocity(this.chassis, {
+          x: rollingSpeedFloor,
+          y: this.chassis.velocity.y,
+        });
+      }
+    }
+    const uphillGrade = -terrainSlope;
+    if (this.mode === "riding" && surface.id === "stairs" && uphillGrade > 0.02) {
+      const velocity = this.chassis.velocity.x;
+      if (velocity > 0) {
+        Body.setVelocity(this.chassis, {
+          x: velocity * Math.pow(STAIR_UPHILL_RETENTION_PER_SECOND, deltaScale / 60),
+          y: this.chassis.velocity.y,
+        });
+      }
+    } else if (
+      this.mode === "riding" &&
+      input.pedal &&
+      surface.id !== "stairs" &&
+      !bogTerrain
+    ) {
+      const topSpeed = kmhToGameSpeed(
+        this.sprinting ? surface.sprintTopSpeedKmh : surface.ridingTopSpeedKmh,
+      );
+      if (this.chassis.velocity.x > topSpeed) {
+        Body.setVelocity(this.chassis, { x: topSpeed, y: this.chassis.velocity.y });
+      }
+    } else if (this.mode === "riding" && input.pedal && bogTerrain) {
+      const topSpeed = kmhToGameSpeed(surface.ridingTopSpeedKmh);
+      const velocity = this.chassis.velocity.x;
+      if (velocity > topSpeed) {
+        if (startingBikeSpeed <= topSpeed) {
+          Body.setVelocity(this.chassis, { x: topSpeed, y: this.chassis.velocity.y });
+        }
+      } else {
+        const speed = Math.max(0, velocity);
+        const approach = Math.min(
+          1,
+          BOGGY_SPEED_APPROACH_PER_STEP * deltaScale * (input.pedalPowerScale ?? 1),
+        );
+        Body.setVelocity(this.chassis, {
+          x: speed + (topSpeed - speed) * approach,
+          y: this.chassis.velocity.y,
+        });
+      }
+    }
+    if (
+      this.mode === "running" &&
+      this.runner &&
+      (surface.id === "stairs" || bogTerrain) &&
+      this.grounded &&
+      (input.pedal || input.right)
+    ) {
+      const runningSpeed = input.sprint
+        ? surface.runningSprintTopSpeedKmh
+        : surface.runningTopSpeedKmh;
+      Body.setVelocity(this.runner, {
+        x: kmhToGameSpeed(runningSpeed),
+        y: this.runner.velocity.y,
+      });
+    }
   }
 
   hop(power: number): boolean {
@@ -167,7 +247,7 @@ export class BikePhysics {
     this.runner = Bodies.circle(this.chassis.position.x, this.chassis.position.y + 35, 13, {
       density: 0.003,
       friction: 0.04,
-      frictionAir: 0.045,
+      frictionAir: 0.01,
       restitution: 0,
       label: "rider:running",
     });
@@ -196,7 +276,7 @@ export class BikePhysics {
     this.lean = 0;
     this.setBikeStored(false);
     this.placeBike(x, courseHeight);
-    const boost = runnerSpeed > 1.2 ? Math.min(1.25, runnerSpeed * 0.18) : 0;
+    const boost = runnerSpeed > kmhToGameSpeed(13) ? kmhToGameSpeed(3) : 0;
     for (const body of [this.chassis, this.frontWheel, this.rearWheel]) {
       Body.setVelocity(body, { x: Math.max(0, runnerSpeed) + boost, y: 0 });
       Body.setAngularVelocity(body, 0);
@@ -249,42 +329,72 @@ export class BikePhysics {
   }
 
   private updateBikeVelocity(input: InputState, surface: SurfaceDefinition, slope: number, deltaScale: number): void {
-    const currentSpeed = this.chassis.velocity.x;
-    let velocity = currentSpeed;
+    let velocity = this.chassis.velocity.x;
     const sprinting = input.bikeSprint && input.pedal;
-    const uphill = slope < -0.12;
-    if (input.pedal) {
-      if (surface.id === "stairs") {
-        velocity = Math.max(0, velocity - (uphill ? 0.18 : 0.08) * deltaScale);
-      } else {
-        const speedPenalty = Math.max(0.18, 1 - Math.max(0, velocity) / surface.pedalLimit);
-        velocity += (sprinting ? 0.21 : 0.095) * speedPenalty * deltaScale;
+    // Canvas y increases downward, so a climb to the right has a negative screen-space slope.
+    const uphillGrade = -slope;
+    const stairUphill = surface.id === "stairs" && uphillGrade > 0.02;
+    const bogTerrain = surface.id === "mud" || surface.id === "sand";
+    let driveSpeedPenalty = 0;
+    if (surface.id === "stairs") {
+      if (uphillGrade < -0.02) {
+        velocity += Math.sin(slope) * SLOPE_GRAVITY * STAIR_DOWNHILL_GRAVITY_SCALE * deltaScale;
+        velocity *= Math.pow(surface.rollingRetentionPerSecond, deltaScale / 60);
       }
-      const angular = Math.min(0.56, Math.abs(velocity) / WHEEL_RADIUS + 0.16);
-      Body.setAngularVelocity(this.rearWheel, angular);
+      this.applyStairChatter(uphillGrade);
     } else {
-      const momentumRetention =
-        surface.id === "mud"
-          ? 0.955 + Math.min(Math.abs(velocity), 8) * 0.004
-          : surface.rollingDrag;
-      velocity *= Math.pow(momentumRetention, deltaScale);
+      if (input.pedal) {
+        const topSpeed = kmhToGameSpeed(
+          sprinting ? surface.sprintTopSpeedKmh : surface.ridingTopSpeedKmh,
+        );
+        driveSpeedPenalty = Math.max(0, 1 - Math.max(0, velocity) / topSpeed);
+        const pedalAcceleration = bogTerrain ? 0.22 : sprinting ? 0.16 : 0.055;
+        velocity +=
+          pedalAcceleration *
+          surface.grip *
+          driveSpeedPenalty *
+          (input.pedalPowerScale ?? 1) *
+          deltaScale;
+      }
+
+      velocity += Math.sin(slope) * SLOPE_GRAVITY * deltaScale;
+      velocity *= Math.pow(surface.rollingRetentionPerSecond, deltaScale / 60);
     }
 
-    if (input.brake) velocity = Math.abs(velocity) < 0.22 ? 0 : velocity - Math.sign(velocity) * 0.27 * deltaScale;
-    if (surface.id === "sand" && velocity > 0) velocity -= 0.018 * deltaScale;
-    if (surface.id === "stairs" && uphill && velocity > 2.8) velocity -= 0.12 * deltaScale;
+    if (input.pedal && !stairUphill) {
+      const pedalSpin = bogTerrain
+        ? 0.16 * surface.grip * driveSpeedPenalty * (input.pedalPowerScale ?? 1)
+        : 0.16;
+      const angular =
+        Math.min(0.56, Math.abs(velocity) / WHEEL_RADIUS + pedalSpin);
+      Body.setAngularVelocity(this.rearWheel, angular);
+    } else if (stairUphill) {
+      Body.setAngularVelocity(this.rearWheel, 0);
+    }
+    if (input.brake) {
+      velocity =
+        Math.abs(velocity) < kmhToGameSpeed(1)
+          ? 0
+          : velocity - Math.sign(velocity) * 0.075 * deltaScale;
+    }
 
-    const speedLimit = sprinting ? 13.2 : Math.max(10.2, currentSpeed);
-    velocity = Math.max(-2.2, Math.min(speedLimit, velocity));
+    const reverseSpeedLimit = kmhToGameSpeed(10);
+    const downhillSpeedLimit = kmhToGameSpeed(MAX_DOWNHILL_SPEED_KMH);
+    const activeSpeedLimit =
+      input.pedal && surface.id !== "stairs" && !bogTerrain
+        ? kmhToGameSpeed(sprinting ? surface.sprintTopSpeedKmh : surface.ridingTopSpeedKmh)
+        : downhillSpeedLimit;
+    velocity = Math.max(-reverseSpeedLimit, Math.min(activeSpeedLimit, velocity));
     Body.setVelocity(this.chassis, { x: velocity, y: this.chassis.velocity.y });
     this.frontWheel.friction = surface.grip;
-    this.rearWheel.friction = surface.grip;
+    this.rearWheel.friction = stairUphill ? 0.02 : surface.grip;
     this.frontWheel.frictionStatic = Math.min(1, surface.grip + 0.12);
-    this.rearWheel.frictionStatic = Math.min(1, surface.grip + 0.12);
-    if (!input.pedal) {
+    this.rearWheel.frictionStatic = stairUphill ? 0.02 : Math.min(1, surface.grip + 0.12);
+    if (!input.pedal && surface.id !== "stairs") {
       Body.setAngularVelocity(
         this.rearWheel,
-        this.rearWheel.angularVelocity * Math.pow(surface.rollingDrag, deltaScale),
+        this.rearWheel.angularVelocity *
+          Math.pow(surface.rollingRetentionPerSecond, deltaScale / 60),
       );
     }
   }
@@ -307,18 +417,48 @@ export class BikePhysics {
     }
   }
 
-  private updateRunnerVelocity(input: InputState, deltaScale: number): void {
+  private updateRunnerVelocity(
+    input: InputState,
+    surface: SurfaceDefinition,
+    slope: number,
+    deltaScale: number,
+  ): void {
     if (!this.runner) return;
+    this.runner.friction = surface.id === "stairs" ? 0.96 : 0.04;
+    this.runner.frictionStatic = surface.id === "stairs" ? 1 : 0.5;
     const forward = input.pedal || input.right;
     const backward = input.left;
-    const speedLimit = input.sprint ? 7.3 : 5.1;
-    const target = forward ? speedLimit : backward ? -3.2 : 0;
-    const acceleration = forward || backward ? 0.31 : 0.18;
+    const runningSpeedKmh = input.sprint ? surface.runningSprintTopSpeedKmh : surface.runningTopSpeedKmh;
+    const uphillMultiplier =
+      slope < -0.08 && surface.id !== "stairs"
+        ? Math.max(0.8, 1 + Math.sin(slope) * 0.4)
+        : 1;
+    const target = forward
+      ? kmhToGameSpeed(runningSpeedKmh * uphillMultiplier)
+      : backward
+        ? -kmhToGameSpeed(8)
+        : 0;
+    const acceleration = forward || backward ? 0.35 : 0.18;
     const nextVelocity = this.runner.velocity.x + (target - this.runner.velocity.x) * Math.min(1, acceleration * deltaScale);
     Body.setVelocity(this.runner, {
       x: Math.abs(nextVelocity) < 0.08 && !forward && !backward ? 0 : nextVelocity,
       y: this.runner.velocity.y,
     });
+  }
+
+  private applyStairChatter(uphillGrade: number): void {
+    const stepIndex = Math.floor((this.chassis.position.x - 6380) / STAIR_STEP_WIDTH);
+    if (stepIndex === this.stairStepIndex) return;
+    this.stairStepIndex = stepIndex;
+    if (Math.abs(uphillGrade) < 0.02) return;
+
+    const bump = uphillGrade > 0.02 ? STAIR_UPHILL_BUMP : STAIR_DOWNHILL_BUMP;
+    for (const wheel of [this.frontWheel, this.rearWheel]) {
+      Body.setVelocity(wheel, {
+        x: wheel.velocity.x,
+        y: Math.min(wheel.velocity.y, -bump),
+      });
+    }
   }
 
   private updateGrounding(): void {
