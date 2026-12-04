@@ -1,17 +1,74 @@
-# Cyclocross Platformer Game
+# Mudline — Cyclocross Time Trial
 
-A 2D physics-based cyclocross platformer project in its initial setup stage. The goal is to build a modular, playable vertical slice featuring two-wheel bike physics, riding/running states, varied terrain, obstacles, a side-scrolling test course, and a gameplay HUD.
+Mudline is a browser-first, 2D arcade cyclocross game. Race a long side-scrolling course on a physics-driven two-wheel bike, hop wooden barriers, shoulder-carry the bike through difficult terrain, and chase a personal best. The art is drawn from geometric shapes at runtime; no art pack or 3D models are required.
 
-## Engine choice
+## Tech stack
 
-Not selected yet. Choose one supported stack before implementing gameplay:
+The game uses **HTML5 Canvas + TypeScript + Matter.js**, bundled with Vite. This keeps it easy to run in a browser and makes procedural 2D visuals and physics practical without a 3D asset pipeline.
 
-- Godot 4 with GDScript
-- HTML5 Canvas with TypeScript and Matter.js
-- Python with Pygame and Pymunk
+## Run locally
 
-Once selected, record the choice here along with the setup and run instructions.
+Requirements: Node.js 20 or newer and npm.
 
-## Development guidance
+```sh
+npm install
+npm run dev
+```
 
-AI agents and contributors should follow [AGENTS.md](./AGENTS.md). In particular, keep the game modular, verify changes with the available checks, and update this README whenever code changes affect behavior, setup, architecture, controls, dependencies, or gameplay.
+Open the local URL printed by Vite. To verify a production build:
+
+```sh
+npm run build
+npm run preview
+```
+
+## Controls
+
+| Action | Keyboard | Touch |
+| --- | --- | --- |
+| Pedal / run forward | `W` or `↑` | GO |
+| Brake | `S` or `↓` | BRAKE |
+| Bunny-hop / vault | Hold and release `Space` | Hold and release HOP |
+| Lean in the air | `A` / `D` or `←` / `→` | — |
+| Dismount / mount | `E` | BIKE |
+| Sprint while running | `Shift` | Hold GO |
+| Pause / resume | `Esc` | Pause button |
+| Recover after a crash | `R` | GET BACK UP |
+| Restart a run | `R` while racing or paused | Restart button |
+
+Build hop charge by holding the hop button, then release for a higher jump. Hitting a barrier with a wheel can cause a crash; running lets you vault obstacles safely. Running ignores mud drag, and remounting with forward momentum gives a small speed boost.
+
+## What is in the game
+
+- A multi-section time-trial course: start straight, rolling meadow, deep mud, sand pit, stepped run-up, technical descent, forest line, and finish sprint.
+- A Matter.js bike made from a chassis, two independently colliding wheels, and spring suspension constraints.
+- Momentum-based pedaling and coasting, braking, surface-specific grip and drag, bunny-hops, air lean, and slope-sensitive landings.
+- A riding/running state switch, shoulder-carry visuals, running sprint, barrier vaults, and mud immunity on foot. The stepped run-up resists pedaling uphill, so carrying the bike is the intended route.
+- Obstacles, collectible line tokens, checkpoint recovery with a time penalty, style scoring, streaks, a progress display, and a locally stored personal best.
+- Responsive keyboard and touch controls; all course visuals are procedural Canvas drawing.
+
+## Structure
+
+```text
+index.html                  Game shell, HUD, overlays, and touch controls
+src/
+  main.ts                   Browser entry point
+  styles.css                Responsive interface and visual styling
+  game/
+    course.ts               Terrain profile, surfaces, obstacles, and checkpoints
+    game.ts                 Race phases, input orchestration, scoring, and HUD updates
+    input.ts                Keyboard and pointer/touch controls
+    physics.ts              Matter.js bike, suspension, riding, and running
+    renderer.ts             Canvas scenery, course, bike, and rider rendering
+    types.ts                Shared game and course types
+```
+
+## Architecture notes
+
+- **Race flow:** `Game` owns the race phases (`home`, `countdown`, `racing`, `paused`, `crashed`, and `finished`) and coordinates physics, input, scoring, and UI. A crash can be recovered at the last checkpoint; the run clock continues and recovery adds five seconds.
+- **Rider state:** `BikePhysics` switches between the bike assembly and a running rider body. Dismounting stores the bike bodies outside collisions; mounting restores them at the runner's position. This keeps running movement separate from bike handling.
+- **Terrain and grip:** `Course` provides a piecewise-linear height/slope profile and surface lookup. Each surface defines wheel grip, rolling drag, and a pedaling limit. The physics step applies those properties while the renderer uses the same course data for color and detail.
+- **Rendering:** Canvas draws the scenery, track, bike, and rider without external art. The HTML document owns accessible HUD/overlay controls and CSS adapts them to smaller screens.
+- **Personal best:** The fastest completed time is stored in this browser's `localStorage`; it is not uploaded.
+
+See [AGENTS.md](./AGENTS.md) for the code standards and documentation requirements contributors and AI agents should follow.

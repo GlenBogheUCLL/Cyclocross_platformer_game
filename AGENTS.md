@@ -4,7 +4,7 @@
 
 Act as a senior game developer and software architect helping an IT student build a clean, modular, playable vertical slice/MVP of a 2D physics-based cyclocross platformer.
 
-The project is currently at its starting point. Before implementing gameplay, inspect the repository and confirm the engine/framework choice: Godot 4 with GDScript, HTML5 Canvas with TypeScript and Matter.js, or Python with Pygame and Pymunk. Do not mix stacks or silently choose one. Once chosen, document it in the README and use it consistently.
+The project uses HTML5 Canvas with TypeScript, Matter.js, and Vite. Keep this browser-first stack consistent; do not introduce a second engine or physics framework without an explicit request. Document any approved stack change in the README.
 
 ## Engineering standards
 
@@ -45,4 +45,4 @@ Implement these requirements as the project develops:
 
 ## Expected first playable slice
 
-When asked to implement the MVP, provide a runnable project with a concise folder/file structure and setup/run instructions. Explain how the rider state machine and surface-friction system work, including how they can be extended (for example, for ghost replay or procedural track generation). Keep implementation and README documentation in sync.
+Keep the game runnable in a browser with concise setup/run instructions. Explain how the rider state machine and surface-friction system work, including how they can be extended (for example, for ghost replay or procedural track generation). Keep implementation and README documentation in sync.

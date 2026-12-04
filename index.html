@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Mudline: a physics-powered cyclocross time trial. Ride fast, shoulder your bike, and conquer the course."
+    />
+    <meta name="theme-color" content="#111a17" />
+    <title>Mudline — Cyclocross Time Trial</title>
+  </head>
+  <body>
+    <main id="game-shell">
+      <canvas id="game-canvas" aria-label="Mudline cyclocross game"></canvas>
+
+      <header class="topbar">
+        <a class="brand" href="#" aria-label="Mudline home">
+          <span class="brand-mark">M</span>
+          <span>MUDLINE<span class="brand-period">.</span></span>
+        </a>
+        <div class="topbar-course"><span class="live-dot"></span> CROSS COUNTRY · STAGE 01</div>
+        <button id="pause-button" class="icon-button" type="button" aria-label="Pause race" title="Pause (Esc)">
+          <span class="pause-icon"></span>
+        </button>
+      </header>
+
+      <section class="race-hud" aria-label="Race information" aria-live="off">
+        <div class="hud-card timer-card">
+          <span class="hud-label">ELAPSED</span>
+          <strong id="timer-value" class="timer-value">00:00.00</strong>
+          <div class="timer-meta"><span id="split-value">BEST —:—</span><span id="time-penalty"></span></div>
+        </div>
+        <div class="hud-card speed-card">
+          <span class="hud-label">SPEED <span class="unit">KM/H</span></span>
+          <strong id="speed-value">00</strong>
+          <div class="speed-meter"><span id="speed-meter-fill"></span></div>
+        </div>
+        <div class="hud-card state-card">
+          <div class="state-heading">
+            <span class="state-indicator"></span>
+            <span id="state-value">ON BIKE</span>
+          </div>
+          <div class="state-details"><span id="surface-value">HARDPACK</span><span id="traction-value">GRIP 92%</span></div>
+        </div>
+        <div class="hud-card score-card">
+          <span class="hud-label">STYLE SCORE</span>
+          <strong id="score-value">00000</strong>
+          <span id="combo-value" class="combo-value"></span>
+        </div>
+      </section>
+
+      <div class="course-progress" aria-label="Course progress">
+        <div class="progress-labels"><span>START</span><span id="checkpoint-label">CHECKPOINT 01</span><span>FINISH</span></div>
+        <div class="progress-track"><span id="progress-fill"></span><i id="progress-marker"></i></div>
+      </div>
+
+      <div id="countdown" class="countdown" aria-live="assertive"></div>
+      <div id="toast" class="toast" aria-live="polite"></div>
+
+      <section id="home-overlay" class="overlay" aria-labelledby="home-title">
+        <div class="overlay-panel home-panel">
+          <div class="eyebrow"><span class="eyebrow-line"></span> YOUR RACE. YOUR LINE.</div>
+          <h1 id="home-title">RIDE THE<br /><em>MUDLINE.</em></h1>
+          <p class="hero-copy">
+            A full-send cyclocross time trial. Carry your speed, pick your moment, and get off the bike when the course gets mean.
+          </p>
+          <div class="feature-row">
+            <div><span class="feature-icon">01</span><span>PHYSICS-DRIVEN<br />TWO-WHEEL RIDING</span></div>
+            <div><span class="feature-icon">02</span><span>RIDE OR<br />SHOULDER-CARRY</span></div>
+            <div><span class="feature-icon">03</span><span>ONE LONG<br />RACE COURSE</span></div>
+          </div>
+          <button id="start-button" class="primary-button" type="button">
+            <span>START TIME TRIAL</span><span class="button-arrow">↗</span>
+          </button>
+          <p class="micro-copy">NO DOWNLOAD · NO ART PACKS · JUST RIDE</p>
+          <div class="best-time">PERSONAL BEST <strong id="home-best-time">—:—.—</strong></div>
+        </div>
+        <div class="overlay-aside">
+          <span class="aside-index">FIELD NOTES / 001</span>
+          <span class="aside-copy">THE COURSE DOESN'T CARE<br />HOW MUCH YOU LIKE YOUR BIKE.</span>
+          <span class="aside-coordinate">45°31' N&nbsp; 73°34' W</span>
+        </div>
+      </section>
+
+      <section id="pause-overlay" class="overlay hidden" aria-labelledby="pause-title">
+        <div class="overlay-panel compact-panel">
+          <div class="eyebrow"><span class="eyebrow-line"></span> TAKE A BREATHER</div>
+          <h2 id="pause-title">RACE<br /><em>PAUSED.</em></h2>
+          <p class="hero-copy">The clock is stopped. Your line is still there.</p>
+          <button id="resume-button" class="primary-button" type="button"><span>BACK TO IT</span><span class="button-arrow">↗</span></button>
+          <button id="restart-button" class="text-button" type="button">RESTART THIS RUN</button>
+        </div>
+      </section>
+
+      <section id="crash-overlay" class="overlay hidden" aria-labelledby="crash-title">
+        <div class="overlay-panel compact-panel">
+          <div class="eyebrow danger-eyebrow"><span class="eyebrow-line"></span> THAT GOT MESSY</div>
+          <h2 id="crash-title">EAT<br /><em>DIRT.</em></h2>
+          <p id="crash-copy" class="hero-copy">Pick it up at the last checkpoint. The clock keeps running.</p>
+          <button id="recover-button" class="primary-button" type="button"><span>GET BACK UP</span><span class="button-arrow">↗</span></button>
+          <button id="crash-restart-button" class="text-button" type="button">RESTART THE COURSE</button>
+        </div>
+      </section>
+
+      <section id="finish-overlay" class="overlay hidden" aria-labelledby="finish-title">
+        <div class="overlay-panel finish-panel">
+          <div class="eyebrow"><span class="eyebrow-line"></span> LINE CROSSED</div>
+          <h2 id="finish-title">THAT'S A<br /><em>WRAP.</em></h2>
+          <div class="finish-stats">
+            <div><span>TIME</span><strong id="finish-time">00:00.00</strong></div>
+            <div><span>STYLE</span><strong id="finish-score">00000</strong></div>
+            <div><span>BEST</span><strong id="finish-best">—:—.—</strong></div>
+          </div>
+          <p id="finish-message" class="hero-copy">A clean run. There's always a faster line.</p>
+          <button id="again-button" class="primary-button" type="button"><span>RIDE AGAIN</span><span class="button-arrow">↗</span></button>
+        </div>
+      </section>
+
+      <aside class="control-hint" aria-hidden="true">
+        <span><kbd>W</kbd> PEDAL</span><span><kbd>SPACE</kbd> HOP</span><span><kbd>E</kbd> DISMOUNT</span>
+        <span><kbd>A</kbd><kbd>D</kbd> LEAN</span><span><kbd>SHIFT</kbd> SPRINT</span>
+      </aside>
+
+      <div class="touch-controls" aria-label="Touch controls">
+        <button type="button" data-control="brake" aria-label="Brake">BRAKE</button>
+        <button type="button" data-control="hop" aria-label="Hop or vault">HOP</button>
+        <button type="button" data-control="dismount" aria-label="Mount or dismount">BIKE</button>
+        <button type="button" data-control="pedal" aria-label="Pedal or run">GO</button>
+      </div>
+
+      <footer class="bottomline">
+        <span>NO SHORTCUTS. JUST MOMENTUM.</span>
+        <span id="run-status">READY AT THE LINE</span>
+      </footer>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

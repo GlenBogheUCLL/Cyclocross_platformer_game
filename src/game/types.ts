@@ -1,0 +1,102 @@
+import type { Body } from "matter-js";
+
+export type SurfaceId = "hardpack" | "grass" | "mud" | "sand" | "stairs" | "rock";
+export type RiderMode = "riding" | "running";
+export type RacePhase = "home" | "countdown" | "racing" | "paused" | "crashed" | "finished";
+
+export interface SurfaceDefinition {
+  id: SurfaceId;
+  label: string;
+  color: string;
+  accent: string;
+  grip: number;
+  rollingDrag: number;
+  pedalLimit: number;
+}
+
+export interface TerrainPoint {
+  x: number;
+  y: number;
+}
+
+export interface TerrainZone {
+  id: string;
+  label: string;
+  surface: SurfaceId;
+  start: number;
+  end: number;
+  points: TerrainPoint[];
+}
+
+export interface CourseObstacle {
+  id: string;
+  type: "barrier" | "rock";
+  x: number;
+  height: number;
+  cleared: boolean;
+}
+
+export interface Collectible {
+  id: string;
+  x: number;
+  y: number;
+  collected: boolean;
+}
+
+export interface Checkpoint {
+  id: number;
+  x: number;
+  label: string;
+}
+
+export interface InputState {
+  pedal: boolean;
+  brake: boolean;
+  hopHeld: boolean;
+  hopPressed: boolean;
+  hopReleased: boolean;
+  dismountPressed: boolean;
+  sprint: boolean;
+  lean: number;
+  left: boolean;
+  right: boolean;
+}
+
+export interface BikeState {
+  chassis: Body;
+  frontWheel: Body;
+  rearWheel: Body;
+  runner: Body | null;
+  mode: RiderMode;
+  grounded: boolean;
+  speed: number;
+  angle: number;
+  airTime: number;
+  slope: number;
+}
+
+export interface GameSnapshot {
+  width: number;
+  height: number;
+  cameraX: number;
+  verticalOffset: number;
+  phase: RacePhase;
+  mode: RiderMode;
+  bike: BikeState;
+  elapsed: number;
+  penalty: number;
+  progress: number;
+  score: number;
+  combo: number;
+  surface: SurfaceDefinition;
+  zones: TerrainZone[];
+  obstacles: CourseObstacle[];
+  collectibles: Collectible[];
+  checkpoints: Checkpoint[];
+  lastCheckpoint: Checkpoint;
+  finishX: number;
+  hopCharge: number;
+  vaulting: boolean;
+  speedPulse: number;
+  showFinishFlash: boolean;
+}
