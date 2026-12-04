@@ -37,6 +37,7 @@ export class Bike {
   private lean = 0;
   private sprinting = false;
   private stairStepIndex = -1;
+  private weatherBumpTimer = 0;
 
   constructor(
     private readonly course: CourseBuilder,
@@ -167,6 +168,7 @@ export class Bike {
       1000 / PHYSICS_CONFIG.world.simulationStepsPerSecond * deltaScale,
     );
     this.updateGrounding();
+    this.applyWeatherBump(surface, deltaScale);
     if (this.rider.mode === "riding" && bogTerrain && !input.brake && startingBikeSpeed > 0) {
       const slopeAdjustedSpeed =
         startingBikeSpeed + Math.sin(terrainSlope) * BIKE_CONFIG.slopeGravity * deltaScale;
@@ -234,7 +236,7 @@ export class Bike {
         ? surface.runningSprintTopSpeedKmh
         : surface.runningTopSpeedKmh;
       Body.setVelocity(this.rider.body, {
-        x: kmhToGameSpeed(runningSpeed),
+        x: kmhToGameSpeed(runningSpeed * surface.runningSpeedMultiplier),
         y: this.rider.body.velocity.y,
       });
     }
@@ -294,6 +296,7 @@ export class Bike {
 
   resetAt(x: number, courseHeight: number): void {
     this.rider.reset(this.engine.world);
+    this.weatherBumpTimer = 0;
     this.sprinting = false;
     this.lean = 0;
     this.setBikeStored(false);
@@ -381,11 +384,15 @@ export class Bike {
       const pedalSpin = bogTerrain
         ? BIKE_CONFIG.bogPedalSpin * surface.grip * driveSpeedPenalty * (input.pedalPowerScale ?? 1)
         : BIKE_CONFIG.regularPedalSpin;
+      const weatherWheelSpin =
+        sprinting && surface.id !== "ice" ? surface.wheelSpinMultiplier : 0;
       const angular =
         Math.min(
           BIKE_CONFIG.maxWheelAngularVelocity,
           Math.abs(velocity) / BIKE_CONFIG.wheelRadius +
-            (iceSprint ? BIKE_CONFIG.iceSprintWheelSpinAngularVelocity : pedalSpin),
+            (iceSprint
+              ? BIKE_CONFIG.iceSprintWheelSpinAngularVelocity
+              : pedalSpin + weatherWheelSpin),
         );
       Body.setAngularVelocity(this.rearWheel, angular);
     } else if (stairUphill) {
@@ -477,6 +484,29 @@ export class Bike {
       Body.setVelocity(wheel, {
         x: wheel.velocity.x,
         y: Math.min(wheel.velocity.y, -bump),
+      });
+    }
+  }
+
+  private applyWeatherBump(surface: SurfaceDefinition, deltaScale: number): void {
+    if (
+      this.rider.mode !== "riding" ||
+      !this.grounded ||
+      surface.id !== "mud" ||
+      surface.vibration <= 0 ||
+      Math.abs(this.chassis.velocity.x) < 0.5
+    ) {
+      this.weatherBumpTimer = 0;
+      return;
+    }
+
+    this.weatherBumpTimer += deltaScale / PHYSICS_CONFIG.world.simulationStepsPerSecond;
+    if (this.weatherBumpTimer < 0.32) return;
+    this.weatherBumpTimer = 0;
+    for (const wheel of [this.frontWheel, this.rearWheel]) {
+      Body.setVelocity(wheel, {
+        x: wheel.velocity.x,
+        y: Math.min(wheel.velocity.y, -surface.vibration),
       });
     }
   }

@@ -1,6 +1,7 @@
 import { Bodies, Composite, type Body as MatterBody, type Engine } from "matter-js";
 import { PHYSICS_CONFIG, SURFACE_PHYSICS } from "../config/physicsConfig";
 import { getTheme } from "../config/themeConfig";
+import { getWeather, mixHexColors } from "../config/weatherConfig";
 import type {
   Checkpoint,
   Collectible,
@@ -10,6 +11,7 @@ import type {
   SurfaceId,
   TerrainPoint,
   TerrainZone,
+  WeatherId,
 } from "../game/types";
 import { FlatSegment } from "./props/FlatSegment";
 import { Flyover } from "./props/Flyover";
@@ -47,7 +49,7 @@ export class CourseBuilder {
   readonly name: string;
   private readonly groundBodies: MatterBody[] = [];
 
-  constructor(readonly blueprint: CourseBlueprint) {
+  constructor(readonly blueprint: CourseBlueprint, readonly weather: WeatherId = "DAMP") {
     this.name = blueprint.name;
     this.theme = blueprint.theme;
     let currentX = blueprint.startX;
@@ -145,16 +147,43 @@ export class CourseBuilder {
   surfaceAt(x: number): SurfaceDefinition {
     const zone = this.zoneAt(x);
     const theme = getTheme(this.theme);
+    const weather = getWeather(this.weather);
     const surfacePhysics = SURFACE_PHYSICS[zone.surface];
     const colors = theme.surfaceColors[zone.surface];
+    const weatherModifier = weather.modifiers[zone.surface];
     const definition: SurfaceDefinition = {
       id: zone.surface,
       label: SURFACE_LABELS[zone.surface],
       ...colors,
       ...surfacePhysics,
       ...zone.surfaceOverrides,
+      staminaCostMultiplier: weatherModifier.staminaCost,
+      runningSpeedMultiplier: weatherModifier.runningSpeed ?? 1,
+      wheelSpinMultiplier: weatherModifier.wheelSpin ?? 0,
+      vibration: weatherModifier.vibration ?? 0,
     };
-    definition.grip *= theme.baselineGripMultiplier;
+    definition.color = mixHexColors(
+      definition.color,
+      weather.visual.surfaceColorTints[zone.surface],
+      weather.visual.surfaceTintStrength,
+    );
+    definition.accent = mixHexColors(
+      definition.accent,
+      weather.visual.surfaceColorTints[zone.surface],
+      weather.visual.surfaceTintStrength,
+    );
+    definition.grip = Math.min(
+      PHYSICS_CONFIG.bike.maximumFriction,
+      definition.grip * theme.baselineGripMultiplier * weatherModifier.traction,
+    );
+    definition.rollingRetentionPerSecond = Math.max(
+      0.4,
+      Math.min(0.9999, 1 - (1 - definition.rollingRetentionPerSecond) * weatherModifier.rollingDrag),
+    );
+    definition.ridingTopSpeedKmh *= weatherModifier.maxSpeed;
+    definition.sprintTopSpeedKmh *= weatherModifier.maxSpeed;
+    definition.brakeMultiplier =
+      (definition.brakeMultiplier ?? 1) * weatherModifier.traction;
     return definition;
   }
 

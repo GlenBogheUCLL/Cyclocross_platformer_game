@@ -19,7 +19,11 @@
           <span class="brand-mark">M</span>
           <span>MUDLINE<span class="brand-period">.</span></span>
         </a>
-        <div class="topbar-course"><span class="live-dot"></span><span id="course-label">CHOOSE YOUR COURSE</span></div>
+        <div class="topbar-course">
+          <span class="live-dot"></span>
+          <span id="course-label">CHOOSE YOUR COURSE</span>
+          <span id="weather-value" class="weather-badge" aria-live="polite"></span>
+        </div>
         <button id="pause-button" class="icon-button" type="button" aria-label="Pause race" title="Pause (Esc)">
           <span class="pause-icon"></span>
         </button>
@@ -74,13 +78,24 @@
 
       <section id="home-overlay" class="overlay" aria-labelledby="home-title">
         <div class="overlay-panel home-panel course-select-panel">
-          <div class="eyebrow"><span class="eyebrow-line"></span> FOUR COURSES · FOUR LINES</div>
+          <div class="eyebrow"><span class="eyebrow-line"></span> EIGHT COURSES · FIVE WEATHER SETUPS</div>
           <h1 id="home-title">PICK YOUR<br /><em>COURSE.</em></h1>
           <p class="hero-copy">
-            Four made-up cyclocross legends. Choose a course to load its terrain and start the clock.
+            Eight made-up cyclocross legends. Choose your conditions, then pick a course and start the clock.
           </p>
+          <div class="weather-select-row">
+            <label for="weather-select">RACE CONDITIONS</label>
+            <select id="weather-select" aria-label="Race weather">
+              <option value="DYNAMIC">DYNAMIC · RECOMMENDED FOR COURSE</option>
+              <option value="DRY">DRY · SUN-BAKED</option>
+              <option value="DAMP">DAMP · BALANCED</option>
+              <option value="RAIN">RAIN · HEAVY AND SLICK</option>
+              <option value="FROST">FROST · ICY</option>
+              <option value="SNOWFALL">SNOWFALL · DEEP POWDER</option>
+            </select>
+          </div>
           <div id="course-list" class="course-grid" aria-label="Available courses"></div>
-          <p class="micro-copy">PERSONAL RECORDS ARE SAVED SEPARATELY FOR EACH COURSE</p>
+          <p class="micro-copy">PERSONAL RECORDS ARE SAVED SEPARATELY FOR EACH COURSE AND WEATHER</p>
         </div>
         <div class="overlay-aside">
           <span class="aside-index">FIELD NOTES / 001</span>

@@ -100,10 +100,11 @@ export class Rider {
     const hardBogPedaling = !running && input.pedal && grounded && bogTerrain;
     const difficultRunning =
       running && movingForward && (surface.id === "stairs" || deepBog);
-    const exertionRate =
+    const exertionRate = (
       (sprinting ? config.sprintDrainPerSecond : 0) +
       (hardBogPedaling ? config.mudSandPedalDrainPerSecond : 0) +
-      (difficultRunning ? config.difficultRunningDrainPerSecond : 0);
+      (difficultRunning ? config.difficultRunningDrainPerSecond : 0)
+    ) * surface.staminaCostMultiplier;
     const fastRecovery =
       !running &&
       (!input.pedal || slope > config.downhillRecoverySlopeThreshold);
@@ -148,13 +149,15 @@ export class Rider {
     const runner = this.runningBody;
     if (!runner) return;
     const config = PHYSICS_CONFIG.rider;
-    runner.friction = surface.id === "stairs" ? config.stairFriction : config.runFriction;
-    runner.frictionStatic = surface.id === "stairs" ? 1 : config.runFrictionStatic;
+    runner.friction =
+      (surface.id === "stairs" ? config.stairFriction : config.runFriction) * surface.grip;
+    runner.frictionStatic =
+      (surface.id === "stairs" ? 1 : config.runFrictionStatic) * surface.grip;
     const forward = input.pedal || input.right;
     const backward = input.left;
-    const runningSpeedKmh = input.sprint
+    const runningSpeedKmh = (input.sprint
       ? surface.runningSprintTopSpeedKmh
-      : surface.runningTopSpeedKmh;
+      : surface.runningTopSpeedKmh) * surface.runningSpeedMultiplier;
     const uphillMultiplier =
       slope < -config.climbingSlopeThreshold && surface.id !== "stairs"
         ? Math.max(

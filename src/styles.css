@@ -105,6 +105,17 @@ button {
   opacity: 0.76;
 }
 
+.weather-badge {
+  padding: 4px 7px;
+  border: 1px solid rgba(236, 235, 213, 0.23);
+  border-radius: 999px;
+  background: rgba(25, 39, 34, 0.14);
+  color: #f0ead3;
+  font: 500 8px var(--mono);
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
 .live-dot,
 .state-indicator {
   width: 7px;
@@ -453,6 +464,42 @@ kbd {
   font-size: 12px;
 }
 
+.weather-select-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.weather-select-row label {
+  color: rgba(239, 233, 213, 0.62);
+  font: 500 8px var(--mono);
+  letter-spacing: 0.11em;
+  white-space: nowrap;
+}
+
+.weather-select-row select {
+  min-width: 240px;
+  padding: 9px 12px;
+  border: 1px solid rgba(239, 233, 213, 0.24);
+  border-radius: 0;
+  background: rgba(235, 231, 205, 0.09);
+  color: #f0e9d2;
+  font: 500 9px var(--mono);
+  letter-spacing: 0.04em;
+}
+
+.weather-select-row select:focus-visible {
+  border-color: rgba(221, 128, 87, 0.86);
+  outline: 2px solid rgba(221, 128, 87, 0.34);
+  outline-offset: 2px;
+}
+
+.weather-select-row option {
+  background: #1b2923;
+  color: #f0e9d2;
+}
+
 .course-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -494,6 +541,7 @@ kbd {
 
 .course-card-heading {
   margin-bottom: 5px;
+  gap: 5px;
 }
 
 .course-theme-badge,
@@ -507,6 +555,12 @@ kbd {
   padding: 4px 6px;
   background: rgba(237, 226, 190, 0.14);
   color: #ead9ad;
+}
+
+.course-weather-badge {
+  color: rgba(239, 233, 213, 0.76);
+  font: 500 7px var(--mono);
+  white-space: nowrap;
 }
 
 .course-difficulty {
@@ -1034,6 +1088,17 @@ h2 em {
 
   .course-select-panel {
     max-height: calc(100vh - 150px);
+  }
+
+  .weather-select-row {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .weather-select-row select {
+    width: 100%;
+    min-width: 0;
   }
 
   .home-panel {

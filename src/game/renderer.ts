@@ -1,6 +1,7 @@
 import type { Body } from "matter-js";
 import { getTheme } from "../config/themeConfig";
-import type { GameSnapshot, RaceThemeId, TerrainPoint, TerrainZone } from "./types";
+import { getWeather, mixHexColors } from "../config/weatherConfig";
+import type { GameSnapshot, TerrainPoint, TerrainZone } from "./types";
 
 const TWO_PI = Math.PI * 2;
 const RUNNER_VISUAL_SCALE = 0.9;
@@ -33,7 +34,7 @@ export class Renderer {
 
     ctx.save();
     ctx.translate(-game.cameraX, -game.cameraY);
-    this.drawCourse(game.zones, width, game.cameraX, game.theme);
+    this.drawCourse(game);
     this.drawCourseDetails(game.zones, game.cameraX, width);
     this.drawCheckpoints(game);
     this.drawCollectibles(game);
@@ -43,7 +44,7 @@ export class Renderer {
     ctx.restore();
 
     this.drawSpeedEffects(game);
-    this.drawSnowfall(game);
+    this.drawWeatherParticles(game);
     this.drawGrain();
   }
 
@@ -67,6 +68,21 @@ export class Renderer {
     sky.addColorStop(1, background.sky[3]);
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, game.width, game.height);
+    const weatherVisual = getWeather(game.weather).visual;
+    ctx.fillStyle = weatherVisual.skyTint;
+    ctx.fillRect(0, 0, game.width, game.height);
+    ctx.fillStyle = weatherVisual.skyOverlay;
+    ctx.fillRect(0, 0, game.width, game.height);
+
+    if (weatherVisual.sunGlare && !background.nightLighting) {
+      const glareX = game.width * 0.73;
+      const glareY = game.height * 0.22;
+      const glare = ctx.createRadialGradient(glareX, glareY, 8, glareX, glareY, game.height * 0.5);
+      glare.addColorStop(0, weatherVisual.sunGlare);
+      glare.addColorStop(1, "rgba(255,229,153,0)");
+      ctx.fillStyle = glare;
+      ctx.fillRect(0, 0, game.width, game.height * 0.8);
+    }
 
     if (background.nightLighting) {
       this.drawFloodlights(game, background.glow);
@@ -178,39 +194,69 @@ export class Renderer {
     }
   }
 
-  private drawSnowfall(game: GameSnapshot): void {
-    if (!getTheme(game.theme).background.snowfall) return;
+  private drawWeatherParticles(game: GameSnapshot): void {
+    const effect = getWeather(game.weather).visual.particleEffect;
+    if (effect === "NONE") return;
     const ctx = this.context;
     const width = game.width + 20;
-    ctx.fillStyle = "rgba(255,255,255,.62)";
-    for (let index = 0; index < 48; index += 1) {
-      const x = ((index * 137 - game.cameraX * 0.22 + game.elapsed * 16) % width + width) % width - 10;
-      const y = (index * 83 + game.elapsed * (18 + index % 12)) % game.height;
-      ctx.beginPath();
-      ctx.arc(x, y, index % 5 === 0 ? 2 : 1, 0, TWO_PI);
-      ctx.fill();
+    const time = performance.now() / 1000;
+    ctx.save();
+    if (effect === "RAIN") {
+      ctx.strokeStyle = "rgba(218,232,240,.3)";
+      ctx.lineWidth = 1;
+      for (let index = 0; index < 54; index += 1) {
+        const x = ((index * 139 + time * 220 - game.cameraX * 0.08) % width + width) % width - 10;
+        const y = (index * 83 + time * (420 + index % 7 * 18)) % game.height;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - 5, y + 15);
+        ctx.stroke();
+      }
+    } else if (effect === "SNOW") {
+      ctx.fillStyle = "rgba(255,255,255,.58)";
+      for (let index = 0; index < 48; index += 1) {
+        const x = ((index * 137 - game.cameraX * 0.22 + time * 16) % width + width) % width - 10;
+        const y = (index * 83 + time * (18 + index % 12)) % game.height;
+        ctx.beginPath();
+        ctx.arc(x, y, index % 5 === 0 ? 2 : 1, 0, TWO_PI);
+        ctx.fill();
+      }
+    } else {
+      ctx.fillStyle = "rgba(232,239,231,.045)";
+      for (let index = 0; index < 5; index += 1) {
+        const x = ((index * 307 + time * (8 + index * 2)) % (game.width + 180)) - 90;
+        const y = game.height * (0.57 + index * 0.075);
+        ctx.beginPath();
+        ctx.ellipse(x, y, 150, 18 + index * 3, 0, 0, TWO_PI);
+        ctx.fill();
+      }
     }
+    ctx.restore();
   }
 
-  private drawCourse(
-    zones: TerrainZone[],
-    width: number,
-    cameraX: number,
-    themeId: RaceThemeId,
-  ): void {
+  private drawCourse(game: GameSnapshot): void {
     const ctx = this.context;
+    const { width, cameraX } = game;
     const left = cameraX - 250;
     const right = cameraX + width + 250;
-    const palette = getTheme(themeId).surfaceColors;
-    for (const zone of zones) {
+    const palette = getTheme(game.theme).surfaceColors;
+    const weather = getWeather(game.weather).visual;
+    const tintedSurface = (surfaceId: keyof typeof palette) => {
+      const surface = palette[surfaceId];
+      return {
+        color: mixHexColors(surface.color, weather.surfaceColorTints[surfaceId], weather.surfaceTintStrength),
+        accent: mixHexColors(surface.accent, weather.surfaceColorTints[surfaceId], weather.surfaceTintStrength),
+      };
+    };
+    for (const zone of game.zones) {
       if (zone.end < left || zone.start > right) continue;
-      const surface = palette[zone.surface];
+      const surface = tintedSurface(zone.surface);
       const gradient = ctx.createLinearGradient(0, zone.points[0]!.y, 0, this.height + 600);
       gradient.addColorStop(0, surface.color);
       gradient.addColorStop(0.12, this.shade(surface.color, -18));
       gradient.addColorStop(1, this.shade(surface.color, -44));
       if (zone.underlay) {
-        const underlaySurface = palette[zone.underlay.surface];
+        const underlaySurface = tintedSurface(zone.underlay.surface);
         const underlayGradient = ctx.createLinearGradient(0, zone.underlay.points[0]!.y, 0, this.height + 600);
         underlayGradient.addColorStop(0, underlaySurface.color);
         underlayGradient.addColorStop(0.12, this.shade(underlaySurface.color, -18));

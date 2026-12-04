@@ -1,15 +1,17 @@
 import { Body } from "matter-js";
 import { PHYSICS_CONFIG } from "../config/physicsConfig";
+import { getWeather, isWeatherSelection } from "../config/weatherConfig";
 import { Bike } from "../entities/Bike";
 import { Rider } from "../entities/Rider";
 import { COURSES, type CourseDefinition } from "../levels";
 import { CourseBuilder } from "../world/CourseBuilder";
 import { InputController } from "./input";
 import { Renderer } from "./renderer";
-import type { Checkpoint, GameSnapshot, RacePhase, RaceThemeId } from "./types";
+import type { Checkpoint, GameSnapshot, RacePhase, RaceThemeId, WeatherId, WeatherSelection } from "./types";
 import { gameSpeedToKmh } from "./units";
 
-const BEST_TIME_KEY_PREFIX = "mudline:best-time:v2:";
+const BEST_TIME_KEY_PREFIX = "mudline:best-time:v3:";
+const LEGACY_BEST_TIME_KEY_PREFIX = "mudline:best-time:v2:";
 const LEGACY_BEST_TIME_KEY = "mudline:best-time:v1";
 const FIXED_STEP_MS = 1000 / PHYSICS_CONFIG.world.simulationStepsPerSecond;
 const MUD_SAND_DISMOUNT_THRESHOLD_KMH = PHYSICS_CONFIG.stamina.mudSandDismountThresholdKmh;
@@ -46,6 +48,8 @@ function formatTime(seconds: number, includeHours = false): string {
 export class Game {
   private readonly courses: readonly CourseDefinition[];
   private selectedCourse: CourseDefinition;
+  private weatherSelection: WeatherSelection = "DYNAMIC";
+  private activeWeather: WeatherId;
   private course: CourseBuilder;
   private rider = new Rider();
   private physics: Bike;
@@ -54,7 +58,9 @@ export class Game {
   private readonly ui = {
     home: required<HTMLElement>("#home-overlay"),
     courseList: required<HTMLElement>("#course-list"),
+    weatherSelect: required<HTMLSelectElement>("#weather-select"),
     courseLabel: required<HTMLElement>("#course-label"),
+    weatherValue: required<HTMLElement>("#weather-value"),
     pause: required<HTMLElement>("#pause-overlay"),
     crash: required<HTMLElement>("#crash-overlay"),
     finish: required<HTMLElement>("#finish-overlay"),
@@ -117,7 +123,8 @@ export class Game {
     if (courses.length === 0) throw new Error("At least one course must be registered.");
     this.courses = courses;
     this.selectedCourse = courses[0]!;
-    this.course = new CourseBuilder(this.selectedCourse.blueprint);
+    this.activeWeather = this.resolveWeather(this.selectedCourse);
+    this.course = new CourseBuilder(this.selectedCourse.blueprint, this.activeWeather);
     this.physics = new Bike(this.course, this.rider);
     this.lastCheckpoint = this.course.checkpoints[0]!;
     this.renderer = new Renderer(canvas);
@@ -408,6 +415,7 @@ export class Game {
       combo: this.combo,
       surface,
       theme: this.course.theme,
+      weather: this.activeWeather,
       zones: this.course.zones,
       obstacles: this.course.obstacles,
       collectibles: this.course.collectibles,
@@ -466,8 +474,15 @@ export class Game {
     this.ui.staminaCard.classList.toggle("stamina-bogged", bogged);
     this.ui.state.textContent = this.physics.riderMode === "riding" ? "ON BIKE" : "CARRYING BIKE";
     this.ui.surface.textContent = surface.label;
+    const weather = getWeather(this.activeWeather);
+    this.ui.weatherValue.textContent = `${weather.icon} ${weather.name.toUpperCase()}`;
+    this.ui.weatherValue.setAttribute(
+      "aria-label",
+      `Weather: ${weather.name}. ${weather.description}`,
+    );
     this.ui.traction.textContent =
-      surface.id === "ice" && this.physics.bikeState.sprinting
+      ((surface.id === "ice" || surface.wheelSpinMultiplier > 0) &&
+      this.physics.bikeState.sprinting)
         ? "REAR WHEEL SPIN"
         : bogged
           ? "BOGGED · RUN FASTER"
@@ -506,6 +521,7 @@ export class Game {
     required<HTMLButtonElement>("#crash-restart-button").addEventListener("click", () => this.beginRace());
     required<HTMLButtonElement>("#recover-button").addEventListener("click", () => this.recover());
     required<HTMLButtonElement>("#again-button").addEventListener("click", () => this.beginRace());
+    this.ui.weatherSelect.addEventListener("change", () => this.changeWeatherSelection());
     required<HTMLButtonElement>("#change-course-pause").addEventListener("click", () => this.changeCourse());
     required<HTMLButtonElement>("#change-course-finish").addEventListener("click", () => this.changeCourse());
     this.ui.pauseButton.addEventListener("click", () => this.pause());
@@ -531,10 +547,14 @@ export class Game {
       const themeBadge = document.createElement("span");
       themeBadge.className = "course-theme-badge";
       themeBadge.textContent = THEME_LABELS[course.theme];
+      const weather = getWeather(this.resolveWeather(course));
+      const weatherBadge = document.createElement("span");
+      weatherBadge.className = "course-weather-badge";
+      weatherBadge.textContent = `${weather.icon} ${weather.name}`;
       const difficulty = document.createElement("span");
       difficulty.className = "course-difficulty";
       difficulty.textContent = course.difficulty;
-      heading.append(themeBadge, difficulty);
+      heading.append(themeBadge, weatherBadge, difficulty);
 
       const name = document.createElement("strong");
       name.className = "course-card-name";
@@ -552,7 +572,7 @@ export class Game {
       record.className = "course-card-record";
       record.textContent = "BEST ";
       const recordTime = document.createElement("strong");
-      const best = this.getBestTime(course.id);
+      const best = this.getBestTime(course.id, weather.id);
       recordTime.textContent = best === null ? "—:—.—" : formatTime(best);
       record.append(recordTime);
       meta.append(target, record);
@@ -568,8 +588,9 @@ export class Game {
 
   private selectCourse(course: CourseDefinition): void {
     this.selectedCourse = course;
+    this.activeWeather = this.resolveWeather(course);
     this.rider = new Rider();
-    this.course = new CourseBuilder(course.blueprint);
+    this.course = new CourseBuilder(course.blueprint, this.activeWeather);
     this.physics = new Bike(this.course, this.rider);
     this.lastCheckpoint = this.course.checkpoints[0]!;
     this.updateCourseLabel();
@@ -579,6 +600,30 @@ export class Game {
   private updateCourseLabel(): void {
     this.ui.courseLabel.textContent =
       `${THEME_LABELS[this.selectedCourse.theme]} · ${this.selectedCourse.name.toUpperCase()}`;
+  }
+
+  private resolveWeather(course: CourseDefinition): WeatherId {
+    return this.weatherSelection === "DYNAMIC"
+      ? course.recommendedWeather
+      : this.weatherSelection;
+  }
+
+  private changeWeatherSelection(): void {
+    const selection = this.ui.weatherSelect.value;
+    if (!isWeatherSelection(selection)) {
+      throw new Error(`Unknown weather selection: ${selection}`);
+    }
+    if (this.phase !== "home") {
+      throw new Error("Weather can only be changed from the course selector.");
+    }
+    this.weatherSelection = selection;
+    this.activeWeather = this.resolveWeather(this.selectedCourse);
+    this.rider = new Rider();
+    this.course = new CourseBuilder(this.selectedCourse.blueprint, this.activeWeather);
+    this.physics = new Bike(this.course, this.rider);
+    this.lastCheckpoint = this.course.checkpoints[0]!;
+    this.renderCourseCards();
+    this.updateHud();
   }
 
   private beginRace(): void {
@@ -667,13 +712,24 @@ export class Game {
     this.height = Math.max(360, this.canvas.clientHeight);
   };
 
-  private getBestTime(courseId = this.selectedCourse.id): number | null {
-    const stored = window.localStorage.getItem(`${BEST_TIME_KEY_PREFIX}${courseId}`);
+  private getBestTime(
+    courseId = this.selectedCourse.id,
+    weatherId = this.activeWeather,
+  ): number | null {
+    const stored = window.localStorage.getItem(`${BEST_TIME_KEY_PREFIX}${courseId}:${weatherId}`);
     const value = Number(stored);
     if (stored !== null && Number.isFinite(value) && value > 0) return value;
-    if (courseId !== "gavere-mudburg") return null;
-    const legacy = Number(window.localStorage.getItem(LEGACY_BEST_TIME_KEY));
-    return Number.isFinite(legacy) && legacy > 0 ? legacy : null;
+    if (weatherId !== "DAMP") return null;
+    const previousBest = window.localStorage.getItem(`${LEGACY_BEST_TIME_KEY_PREFIX}${courseId}`);
+    const previousValue = Number(previousBest);
+    if (previousBest !== null && Number.isFinite(previousValue) && previousValue > 0) {
+      return previousValue;
+    }
+    if (courseId === "gavere-mudburg") {
+      const legacy = Number(window.localStorage.getItem(LEGACY_BEST_TIME_KEY));
+      if (Number.isFinite(legacy) && legacy > 0) return legacy;
+    }
+    return null;
   }
 
   private saveBestTime(): void {
@@ -681,7 +737,7 @@ export class Game {
     const finalTime = this.elapsed + this.penalty;
     if (best !== null && best <= finalTime) return;
     window.localStorage.setItem(
-      `${BEST_TIME_KEY_PREFIX}${this.selectedCourse.id}`,
+      `${BEST_TIME_KEY_PREFIX}${this.selectedCourse.id}:${this.activeWeather}`,
       String(finalTime),
     );
   }

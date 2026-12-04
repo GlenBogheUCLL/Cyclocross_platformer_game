@@ -14,6 +14,9 @@ export type SurfaceId =
 export type RiderMode = "riding" | "running";
 export type RacePhase = "home" | "countdown" | "racing" | "paused" | "crashed" | "finished";
 export type RaceThemeId = "MUD" | "SAND" | "SNOW" | "NIGHT_HARDPACK" | "HARDPACK";
+export type WeatherId = "DRY" | "DAMP" | "RAIN" | "FROST" | "SNOWFALL";
+export type WeatherSelection = "DYNAMIC" | WeatherId;
+export type WeatherParticleEffect = "NONE" | "RAIN" | "SNOW" | "MIST";
 
 export interface SurfaceDefinition {
   id: SurfaceId;
@@ -27,7 +30,11 @@ export interface SurfaceDefinition {
   runningTopSpeedKmh: number;
   runningSprintTopSpeedKmh: number;
   staminaDrainMultiplier: number;
+  staminaCostMultiplier: number;
   terrainEffortMultiplier: number;
+  runningSpeedMultiplier: number;
+  wheelSpinMultiplier: number;
+  vibration: number;
   brakeMultiplier?: number;
 }
 
@@ -117,6 +124,7 @@ export interface GameSnapshot {
   combo: number;
   surface: SurfaceDefinition;
   theme: RaceThemeId;
+  weather: WeatherId;
   zones: TerrainZone[];
   obstacles: CourseObstacle[];
   collectibles: Collectible[];

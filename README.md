@@ -22,6 +22,10 @@ npm run build
 npm run preview
 ```
 
+## Deploy to GitHub Pages
+
+The `Deploy to GitHub Pages` workflow publishes the site whenever changes are pushed to `main`, or when started manually from the repository's Actions tab. It enables GitHub Pages, builds the app with the repository URL base, and deploys the generated `dist/` artifact. The published site is available at [https://glenbogheucll.github.io/Cyclocross_platformer_game/](https://glenbogheucll.github.io/Cyclocross_platformer_game/).
+
 ## Controls
 
 | Action | Keyboard | Touch |
@@ -38,7 +42,13 @@ npm run preview
 
 Build hop charge by holding the hop button, then release for a higher jump. Each successful bunny-hop costs 8 stamina. Shift weight on the ground to set up a jump; leaning back at speed lifts the front wheel into a small wheelie. During a bunny-hop, lean back to lift the front wheel first, then forward to bring the rear wheel through. Use left/right pitch control in the air to improve the landing angle and earn style points. Hold Shift while pedaling for a stronger bike sprint: the rider stands farther out of the saddle, with a larger acceleration and top-speed boost. Hitting a barrier with a wheel can cause a crash; running lets you vault obstacles safely. Running ignores bike mud drag, and remounting above 13 km/h gives a 3 km/h boost.
 
-Stamina is an effort-and-recovery resource: normal firm-ground pedaling restores 8/sec, while coasting or riding downhill restores 20/sec. Sprinting costs 25/sec; pedaling in mud or sand costs 15/sec, and running on stairs or deep mud/sand costs 10/sec. Efforts stack when you sprint while grinding or running in difficult terrain. Sprinting locks at zero until stamina recovers to 25%, so plan attacks around coasting and downhill recovery.
+Stamina is an effort-and-recovery resource: normal firm-ground pedaling restores 8/sec, while coasting or riding downhill restores 20/sec. Sprinting costs 25/sec; pedaling in mud or sand costs 15/sec, and running on stairs or deep mud/sand costs 10/sec. Weather scales effort costs by the current terrain. Efforts stack when you sprint while grinding or running in difficult terrain. Sprinting locks at zero until stamina recovers to 25%, so plan attacks around coasting and downhill recovery.
+
+## Weather
+
+Choose **Dynamic / Recommended** or a manual weather preset on the course selector. Dynamic uses each course's signature conditions: Rain for Gavere-Mudburg, Dry for Zon-Hoven Bowl, Snowfall for Val-di-Cold, and Damp for Night-Gem Cross. Each course shows the active recommendation, and completed-time records are stored independently for every course/weather pair.
+
+The five presets—Dry, Damp, Rain, Frost, and Snowfall—combine a subtle sky tint and particle effect with a per-surface modifier matrix. Each terrain entry scales bike speed caps, rolling drag, traction/braking grip, and stamina effort; weather also adjusts running speed on slick stairs. For example, Dry firms mud into faster baked dirt, Rain deepens bogs and makes wooden decks slippery, Frost turns mud and sand into fast frozen ground while icing grass and wood, and Snowfall adds powder drag to grass, hardpack, and snow. Stairs remain runnable in every preset. Their effective surface colors are tinted at runtime without changing the course's theme palette.
 
 ## What is in the game
 
@@ -46,7 +56,7 @@ Stamina is an effort-and-recovery resource: normal firm-ground pedaling restores
 - A Matter.js bike made from a stiff chassis and two independently colliding wheels. Hubs stay fixed to the frame; tire collisions provide the arcade-scale ground response without a bouncing suspension system.
 - Momentum-based riding with surface-specific pedaling targets and rolling resistance: firm-ground cruising reaches 28–32 km/h, sprint attacks reach 42–48 km/h, and deep mud or sand settles to a 9 km/h riding cap. Entry speed carries into mud and sand, then continuous rolling resistance bleeds it away; carrying the bike runs at 12.5–13 km/h in those boggy sections. Snow has about 80% effective grip, while ice reduces braking and causes rear-wheel spin under full sprint torque. Slope gravity accelerates descents up to 55 km/h. Stairs have a smooth physics incline with separate square step visuals; stair climbs are balanced by parametric downhill sections. Vertical camera tracking keeps the rider framed on elevation changes, and every registered course is checked to finish within 12 pixels of its start elevation.
 - Snow uses a pale alpine palette and snowy mountain/pine scenery. Packed snow is tuned to about 80% effective grip; ice preserves momentum but reduces braking and makes full sprint torque spin the rear wheel, shown in the HUD.
-- A stamina bar that drains while pedaling, sprinting, running, and climbing. Mud and sand pedaling costs 2.75× the firm-ground pedaling rate; running in those sections costs less stamina, and reaching zero sharply reduces bike torque there.
+- A tactical stamina bar that recovers during cruising/coasting and drains on hard efforts. Mud and sand pedaling costs 2.75× the firm-ground pedaling rate before weather scaling; running in deep sections costs less than grinding, and reaching zero sharply reduces bike torque there.
 - A riding/running state switch with consistent jersey/shorts colors, an upright running pose with frame-height torso and legs, and the bike's matching frame and wheel geometry carried across the rider's shoulder. Running sprint, barrier vaults, and mud immunity are supported. Dismount with `E` to carry the bike up the stairs; its smooth ramp collider avoids snagging, while the rider holds a steady climbing pace.
 - A tall, suspended wooden flyover over a grassy lower ground, built into the terrain collision profile so the bike can ride up to its elevated plank deck and descend the other side.
 - Obstacles, collectible line tokens, checkpoint recovery with a time penalty, style scoring, streaks, a progress display, and a locally stored personal best.
@@ -62,11 +72,12 @@ src/
   config/
     physicsConfig.ts        Shared movement, surface, jump, and stamina tuning
     themeConfig.ts          Mud, sand, snow, and night palettes and backgrounds
+    weatherConfig.ts        Five weather presets and per-surface physics/visual modifiers
   entities/
     Bike.ts                 Matter.js bike assembly and bike movement physics
     Rider.ts                Riding/running state, running movement, and stamina
   levels/
-    index.ts                Eight-course registry and selector metadata
+    index.ts                Eight-course registry, recommendations, and selector metadata
     gavereMudburg.ts        Deep-mud classic
     zonHovenBowl.ts         Sand-quarry course
     valDiCold.ts            Alpine snow and ice course
@@ -102,8 +113,8 @@ src/
 - **Course building:** Each level exports a `CourseBlueprint`: an ordered array of prop entries plus checkpoint, collectible, and obstacle metadata. `CourseBuilder` invokes each prop at the current `(x, y)`, advances to its returned endpoint, throws if adjoining terrain segments do not meet, and rejects a finish elevation more than 12 pixels from the start. Props return `{ segments, obstacles, endX, endY }`, so their outputs compose without gaps.
 - **Reusable props:** `FlatSegment`, `DownhillSegment`, `MudPit`, `SandPit`, `Stairs`, `Planks`, and `Flyover` live in `world/props/`. Mud and sand intensity is in the range `0..1`; it scales grip, rolling retention, riding speed, and effort. `DownhillSegment` returns to the baseline after a climb; stairs keep a smooth collision ramp and scale separate visual treads. Use a profiled segment with `surface: "ice"` to add an ice patch.
 - **Physics tuning:** `config/physicsConfig.ts` centralizes movement, drag, jump, and stamina values. The surface table is shared by the physics and course builder; the game maps 45 world pixels to one meter and applies slope acceleration with `sin(slope)`.
-- **Themes and course selection:** `config/themeConfig.ts` defines MUD, SAND, SNOW, NIGHT_HARDPACK, and HARDPACK palettes and backgrounds. The selector loads entries from `levels/index.ts`; to add or remove a playable course, create a blueprint in `levels/` and register its metadata and blueprint in `COURSES`. `src/main.ts` passes that registry to `Game`.
+- **Themes, weather, and course selection:** `config/themeConfig.ts` defines the course palettes/backgrounds, while `config/weatherConfig.ts` defines DRY, DAMP, RAIN, FROST, and SNOWFALL. `CourseBuilder.surfaceAt()` combines the base terrain, course theme, and selected weather into one effective surface used by wheel physics, runner traction/speed, stamina, and ground colliders. Add `recommendedWeather` when registering a course in `levels/index.ts`; the selector's Dynamic option then follows that recommendation, while manual choices apply to any course.
 - **Rendering:** Canvas draws the scenery, track, bike, and rider without external art. The HTML document owns accessible HUD/overlay controls and CSS adapts them to smaller screens.
-- **Personal best:** The fastest completed time for each course is stored separately in this browser's `localStorage`; it is not uploaded.
+- **Personal best:** The fastest completed time for each course and weather combination is stored separately in this browser's `localStorage`; it is not uploaded.
 
 See [AGENTS.md](./AGENTS.md) for the code standards and documentation requirements contributors and AI agents should follow.
