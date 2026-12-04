@@ -1,11 +1,18 @@
-const PIXELS_PER_METER = 45;
-const SIMULATION_STEPS_PER_SECOND = 60;
-const KMH_PER_METER_PER_SECOND = 3.6;
+import { PHYSICS_CONFIG } from "../config/physicsConfig";
 
 export function gameSpeedToKmh(speed: number): number {
-  return (speed * SIMULATION_STEPS_PER_SECOND * KMH_PER_METER_PER_SECOND) / PIXELS_PER_METER;
+  return (
+    (speed *
+      PHYSICS_CONFIG.world.simulationStepsPerSecond *
+      PHYSICS_CONFIG.world.kilometersPerHourPerMeterPerSecond) /
+    PHYSICS_CONFIG.world.pixelsPerMeter
+  );
 }
 
 export function kmhToGameSpeed(speedKmh: number): number {
-  return (speedKmh * PIXELS_PER_METER) / (SIMULATION_STEPS_PER_SECOND * KMH_PER_METER_PER_SECOND);
+  return (
+    (speedKmh * PHYSICS_CONFIG.world.pixelsPerMeter) /
+    (PHYSICS_CONFIG.world.simulationStepsPerSecond *
+      PHYSICS_CONFIG.world.kilometersPerHourPerMeterPerSecond)
+  );
 }

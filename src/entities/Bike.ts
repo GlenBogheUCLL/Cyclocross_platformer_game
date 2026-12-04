@@ -7,24 +7,13 @@ import {
   type Body as MatterBody,
   type Constraint as MatterConstraint,
 } from "matter-js";
-import type { Course } from "./course";
-import type { BikeState, InputState, RiderMode, SurfaceDefinition } from "./types";
-import { kmhToGameSpeed } from "./units";
+import { PHYSICS_CONFIG } from "../config/physicsConfig";
+import type { CourseBuilder } from "../world/CourseBuilder";
+import type { BikeState, InputState, RiderMode, SurfaceDefinition } from "../game/types";
+import { Rider } from "./Rider";
+import { kmhToGameSpeed } from "../game/units";
 
-const WHEEL_RADIUS = 19;
-const WHEEL_HALFBASE = 34;
-const FRAME_TO_HUB_Y = 36;
-const FRAME_MASK = 0x0001;
-const WHEEL_MASK = 0x0001;
-const SLOPE_GRAVITY = 0.18;
-const MAX_DOWNHILL_SPEED_KMH = 55;
-const STAIR_UPHILL_RETENTION_PER_SECOND = 0.16;
-const STAIR_DOWNHILL_GRAVITY_SCALE = 0.55;
-const STAIR_STEP_WIDTH = 55;
-const STAIR_UPHILL_BUMP = 0.2;
-const STAIR_DOWNHILL_BUMP = 0.1;
-const EMPTY_BOG_PEDAL_POWER_SCALE = 0.15;
-const BOGGY_SPEED_APPROACH_PER_STEP = 0.14;
+const BIKE_CONFIG = PHYSICS_CONFIG.bike;
 
 export interface LandingEvent {
   airTime: number;
@@ -32,7 +21,7 @@ export interface LandingEvent {
   slope: number;
 }
 
-export class BikePhysics {
+export class Bike {
   readonly engine: Engine;
   readonly chassis: MatterBody;
   readonly frontWheel: MatterBody;
@@ -40,8 +29,6 @@ export class BikePhysics {
 
   private readonly frontHubMount: MatterConstraint;
   private readonly rearHubMount: MatterConstraint;
-  private runner: MatterBody | null = null;
-  private mode: RiderMode = "riding";
   private grounded = false;
   private airTime = 0;
   private slope = 0;
@@ -51,42 +38,63 @@ export class BikePhysics {
   private sprinting = false;
   private stairStepIndex = -1;
 
-  constructor(private readonly course: Course) {
+  constructor(
+    private readonly course: CourseBuilder,
+    private readonly rider = new Rider(),
+  ) {
     this.engine = Engine.create({
       enableSleeping: false,
-      gravity: { x: 0, y: 1.08, scale: 0.001 },
+      gravity: {
+        x: PHYSICS_CONFIG.world.gravityX,
+        y: PHYSICS_CONFIG.world.gravityY,
+        scale: PHYSICS_CONFIG.world.gravityScale,
+      },
     });
-    this.engine.positionIterations = 8;
-    this.engine.velocityIterations = 6;
+    this.engine.positionIterations = PHYSICS_CONFIG.world.positionIterations;
+    this.engine.velocityIterations = PHYSICS_CONFIG.world.velocityIterations;
     this.course.build(this.engine);
 
-    this.chassis = Bodies.rectangle(150, 485, 82, 21, {
-      density: 0.004,
-      friction: 0.035,
-      frictionAir: 0.025,
-      restitution: 0.02,
-      chamfer: { radius: 5 },
-      label: "bike:frame",
-    });
-    this.frontWheel = this.makeWheel(150 + WHEEL_HALFBASE, 521, "bike:front-wheel");
-    this.rearWheel = this.makeWheel(150 - WHEEL_HALFBASE, 521, "bike:rear-wheel");
+    this.chassis = Bodies.rectangle(
+      150,
+      485,
+      BIKE_CONFIG.frameWidth,
+      BIKE_CONFIG.frameHeight,
+      {
+        density: BIKE_CONFIG.frameDensity,
+        friction: BIKE_CONFIG.frameFriction,
+        frictionAir: BIKE_CONFIG.frameFrictionAir,
+        restitution: BIKE_CONFIG.frameRestitution,
+        chamfer: { radius: BIKE_CONFIG.frameChamferRadius },
+        label: "bike:frame",
+      },
+    );
+    this.frontWheel = this.makeWheel(
+      150 + BIKE_CONFIG.wheelHalfbase,
+      521,
+      "bike:front-wheel",
+    );
+    this.rearWheel = this.makeWheel(
+      150 - BIKE_CONFIG.wheelHalfbase,
+      521,
+      "bike:rear-wheel",
+    );
     // Lock each hub to the frame; tire collisions provide the small amount of compliance.
     this.frontHubMount = Constraint.create({
       bodyA: this.chassis,
       bodyB: this.frontWheel,
-      pointA: { x: WHEEL_HALFBASE, y: FRAME_TO_HUB_Y },
+      pointA: { x: BIKE_CONFIG.wheelHalfbase, y: BIKE_CONFIG.frameToHubY },
       pointB: { x: 0, y: 0 },
       length: 0,
-      stiffness: 1,
+      stiffness: BIKE_CONFIG.hubStiffness,
       label: "bike:front-hub",
     });
     this.rearHubMount = Constraint.create({
       bodyA: this.chassis,
       bodyB: this.rearWheel,
-      pointA: { x: -WHEEL_HALFBASE, y: FRAME_TO_HUB_Y },
+      pointA: { x: -BIKE_CONFIG.wheelHalfbase, y: BIKE_CONFIG.frameToHubY },
       pointB: { x: 0, y: 0 },
       length: 0,
-      stiffness: 1,
+      stiffness: BIKE_CONFIG.hubStiffness,
       label: "bike:rear-hub",
     });
     Composite.add(this.engine.world, [
@@ -101,13 +109,13 @@ export class BikePhysics {
   }
 
   get bikeState(): BikeState {
-    const activeBody = this.mode === "running" ? this.runner : this.chassis;
+    const activeBody = this.rider.mode === "running" ? this.rider.body : this.chassis;
     return {
       chassis: this.chassis,
       frontWheel: this.frontWheel,
       rearWheel: this.rearWheel,
-      runner: this.runner,
-      mode: this.mode,
+      runner: this.rider.body,
+      mode: this.rider.mode,
       grounded: this.grounded,
       speed: activeBody?.velocity.x ?? 0,
       angle: this.chassis.angle,
@@ -123,38 +131,45 @@ export class BikePhysics {
   }
 
   get riderMode(): RiderMode {
-    return this.mode;
+    return this.rider.mode;
   }
 
   get riderX(): number {
-    return this.mode === "running" ? this.runner?.position.x ?? this.chassis.position.x : this.chassis.position.x;
+    return this.rider.mode === "running"
+      ? this.rider.body?.position.x ?? this.chassis.position.x
+      : this.chassis.position.x;
   }
 
   get riderY(): number {
-    return this.mode === "running" ? this.runner?.position.y ?? this.chassis.position.y : this.chassis.position.y;
+    return this.rider.mode === "running"
+      ? this.rider.body?.position.y ?? this.chassis.position.y
+      : this.chassis.position.y;
   }
 
   update(input: InputState, surface: SurfaceDefinition, terrainSlope: number, deltaScale = 1): void {
     this.pendingLanding = null;
     this.previousGrounded = this.grounded;
     this.slope = terrainSlope;
-    this.lean = this.mode === "riding" ? input.lean : 0;
+    this.lean = this.rider.mode === "riding" ? input.lean : 0;
     const startingBikeSpeed = this.chassis.velocity.x;
     const bogTerrain = surface.id === "mud" || surface.id === "sand";
-    this.sprinting = this.mode === "riding" && input.pedal && input.bikeSprint && surface.id !== "stairs";
+    this.sprinting = this.rider.mode === "riding" && input.pedal && input.bikeSprint && surface.id !== "stairs";
 
-    if (this.mode === "riding") {
+    if (this.rider.mode === "riding") {
       this.updateBikeVelocity(input, surface, terrainSlope, deltaScale);
       this.updateBikeLean(input, deltaScale);
     } else {
-      this.updateRunnerVelocity(input, surface, terrainSlope, deltaScale);
+      this.rider.updateRunningVelocity(input, surface, terrainSlope, deltaScale);
     }
 
-    Engine.update(this.engine, 1000 / 60 * deltaScale);
+    Engine.update(
+      this.engine,
+      1000 / PHYSICS_CONFIG.world.simulationStepsPerSecond * deltaScale,
+    );
     this.updateGrounding();
-    if (this.mode === "riding" && bogTerrain && !input.brake && startingBikeSpeed > 0) {
+    if (this.rider.mode === "riding" && bogTerrain && !input.brake && startingBikeSpeed > 0) {
       const slopeAdjustedSpeed =
-        startingBikeSpeed + Math.sin(terrainSlope) * SLOPE_GRAVITY * deltaScale;
+        startingBikeSpeed + Math.sin(terrainSlope) * BIKE_CONFIG.slopeGravity * deltaScale;
       const rollingSpeedFloor =
         slopeAdjustedSpeed * Math.pow(surface.rollingRetentionPerSecond, deltaScale / 60);
       if (this.chassis.velocity.x < rollingSpeedFloor) {
@@ -165,16 +180,20 @@ export class BikePhysics {
       }
     }
     const uphillGrade = -terrainSlope;
-    if (this.mode === "riding" && surface.id === "stairs" && uphillGrade > 0.02) {
+    if (
+      this.rider.mode === "riding" &&
+      surface.id === "stairs" &&
+      uphillGrade > BIKE_CONFIG.stairSlopeThreshold
+    ) {
       const velocity = this.chassis.velocity.x;
       if (velocity > 0) {
         Body.setVelocity(this.chassis, {
-          x: velocity * Math.pow(STAIR_UPHILL_RETENTION_PER_SECOND, deltaScale / 60),
+          x: velocity * Math.pow(BIKE_CONFIG.stairUphillRetentionPerSecond, deltaScale / 60),
           y: this.chassis.velocity.y,
         });
       }
     } else if (
-      this.mode === "riding" &&
+      this.rider.mode === "riding" &&
       input.pedal &&
       surface.id !== "stairs" &&
       !bogTerrain
@@ -185,7 +204,7 @@ export class BikePhysics {
       if (this.chassis.velocity.x > topSpeed) {
         Body.setVelocity(this.chassis, { x: topSpeed, y: this.chassis.velocity.y });
       }
-    } else if (this.mode === "riding" && input.pedal && bogTerrain) {
+    } else if (this.rider.mode === "riding" && input.pedal && bogTerrain) {
       const topSpeed = kmhToGameSpeed(surface.ridingTopSpeedKmh);
       const velocity = this.chassis.velocity.x;
       if (velocity > topSpeed) {
@@ -196,7 +215,7 @@ export class BikePhysics {
         const speed = Math.max(0, velocity);
         const approach = Math.min(
           1,
-          BOGGY_SPEED_APPROACH_PER_STEP * deltaScale * (input.pedalPowerScale ?? 1),
+          BIKE_CONFIG.bogSpeedApproachPerStep * deltaScale * (input.pedalPowerScale ?? 1),
         );
         Body.setVelocity(this.chassis, {
           x: speed + (topSpeed - speed) * approach,
@@ -205,8 +224,8 @@ export class BikePhysics {
       }
     }
     if (
-      this.mode === "running" &&
-      this.runner &&
+      this.rider.mode === "running" &&
+      this.rider.body &&
       (surface.id === "stairs" || bogTerrain) &&
       this.grounded &&
       (input.pedal || input.right)
@@ -214,16 +233,18 @@ export class BikePhysics {
       const runningSpeed = input.sprint
         ? surface.runningSprintTopSpeedKmh
         : surface.runningTopSpeedKmh;
-      Body.setVelocity(this.runner, {
+      Body.setVelocity(this.rider.body, {
         x: kmhToGameSpeed(runningSpeed),
-        y: this.runner.velocity.y,
+        y: this.rider.body.velocity.y,
       });
     }
   }
 
   hop(power: number): boolean {
-    if (this.mode !== "riding" || !this.grounded) return false;
-    const jump = 6.6 + Math.max(0, Math.min(1, power)) * 5;
+    if (this.rider.mode !== "riding" || !this.grounded) return false;
+    const jump =
+      PHYSICS_CONFIG.jump.baseHopVelocity +
+      Math.max(0, Math.min(1, power)) * PHYSICS_CONFIG.jump.chargedHopVelocity;
     for (const body of [this.chassis, this.frontWheel, this.rearWheel]) {
       Body.setVelocity(body, { x: body.velocity.x, y: -jump });
     }
@@ -233,31 +254,14 @@ export class BikePhysics {
   }
 
   jumpRunning(vault = false): boolean {
-    if (this.mode !== "running" || !this.runner || !this.grounded) return false;
-    Body.setVelocity(this.runner, {
-      x: this.runner.velocity.x + (vault ? 0.45 : 0),
-      y: vault ? -8.7 : -7.5,
-    });
-    this.grounded = false;
-    return true;
+    const jumped = this.rider.jumpRunning(this.grounded, vault);
+    if (jumped) this.grounded = false;
+    return jumped;
   }
 
   dismount(): boolean {
-    if (this.mode !== "riding") return false;
-    this.runner = Bodies.circle(this.chassis.position.x, this.chassis.position.y + 35, 13, {
-      density: 0.003,
-      friction: 0.04,
-      frictionAir: 0.01,
-      restitution: 0,
-      label: "rider:running",
-    });
-    Body.setVelocity(this.runner, {
-      x: Math.max(-2, this.chassis.velocity.x * 0.72),
-      y: Math.min(0, this.chassis.velocity.y),
-    });
-    Composite.add(this.engine.world, this.runner);
+    if (!this.rider.dismount(this.engine.world, this.chassis)) return false;
     this.setBikeStored(true);
-    this.mode = "running";
     this.sprinting = false;
     this.lean = 0;
     this.grounded = false;
@@ -266,17 +270,19 @@ export class BikePhysics {
   }
 
   mount(courseHeight: number): boolean {
-    if (this.mode !== "running" || !this.runner) return false;
-    const x = this.runner.position.x;
-    const runnerSpeed = this.runner.velocity.x;
-    Composite.remove(this.engine.world, this.runner);
-    this.runner = null;
-    this.mode = "riding";
+    const runner = this.rider.body;
+    if (!runner) return false;
+    const x = runner.position.x;
+    const runnerSpeed = this.rider.mount(this.engine.world);
+    if (runnerSpeed === null) return false;
     this.sprinting = false;
     this.lean = 0;
     this.setBikeStored(false);
     this.placeBike(x, courseHeight);
-    const boost = runnerSpeed > kmhToGameSpeed(13) ? kmhToGameSpeed(3) : 0;
+    const boost =
+      runnerSpeed > kmhToGameSpeed(PHYSICS_CONFIG.rider.mountBoostThresholdKmh)
+        ? kmhToGameSpeed(PHYSICS_CONFIG.rider.mountBoostKmh)
+        : 0;
     for (const body of [this.chassis, this.frontWheel, this.rearWheel]) {
       Body.setVelocity(body, { x: Math.max(0, runnerSpeed) + boost, y: 0 });
       Body.setAngularVelocity(body, 0);
@@ -287,11 +293,7 @@ export class BikePhysics {
   }
 
   resetAt(x: number, courseHeight: number): void {
-    if (this.runner) {
-      Composite.remove(this.engine.world, this.runner);
-      this.runner = null;
-    }
-    this.mode = "riding";
+    this.rider.reset(this.engine.world);
     this.sprinting = false;
     this.lean = 0;
     this.setBikeStored(false);
@@ -309,21 +311,27 @@ export class BikePhysics {
   }
 
   addCrashImpulse(): void {
-    if (this.mode === "running" && this.runner) {
-      Body.setVelocity(this.runner, { x: 0, y: -1.5 });
+    if (this.rider.mode === "running" && this.rider.body) {
+    Body.setVelocity(this.rider.body, {
+      x: 0,
+      y: -PHYSICS_CONFIG.jump.crashVerticalImpulse,
+    });
       return;
     }
-    Body.setVelocity(this.chassis, { x: this.chassis.velocity.x * 0.18, y: -2.2 });
-    Body.setAngularVelocity(this.chassis, 0.18);
+    Body.setVelocity(this.chassis, {
+      x: this.chassis.velocity.x * BIKE_CONFIG.crashVelocityScale,
+      y: -BIKE_CONFIG.crashVerticalImpulse,
+    });
+    Body.setAngularVelocity(this.chassis, BIKE_CONFIG.crashAngularImpulse);
   }
 
   private makeWheel(x: number, y: number, label: string): MatterBody {
-    return Bodies.circle(x, y, WHEEL_RADIUS, {
-      density: 0.0018,
-      friction: 0.92,
-      frictionStatic: 0.98,
-      frictionAir: 0.009,
-      restitution: 0.08,
+    return Bodies.circle(x, y, BIKE_CONFIG.wheelRadius, {
+      density: BIKE_CONFIG.wheelDensity,
+      friction: BIKE_CONFIG.wheelFriction,
+      frictionStatic: BIKE_CONFIG.wheelFrictionStatic,
+      frictionAir: BIKE_CONFIG.wheelFrictionAir,
+      restitution: BIKE_CONFIG.wheelRestitution,
       label,
     });
   }
@@ -333,12 +341,14 @@ export class BikePhysics {
     const sprinting = input.bikeSprint && input.pedal;
     // Canvas y increases downward, so a climb to the right has a negative screen-space slope.
     const uphillGrade = -slope;
-    const stairUphill = surface.id === "stairs" && uphillGrade > 0.02;
+    const stairUphill =
+      surface.id === "stairs" && uphillGrade > BIKE_CONFIG.stairSlopeThreshold;
     const bogTerrain = surface.id === "mud" || surface.id === "sand";
     let driveSpeedPenalty = 0;
     if (surface.id === "stairs") {
-      if (uphillGrade < -0.02) {
-        velocity += Math.sin(slope) * SLOPE_GRAVITY * STAIR_DOWNHILL_GRAVITY_SCALE * deltaScale;
+      if (uphillGrade < -BIKE_CONFIG.stairSlopeThreshold) {
+        velocity +=
+          Math.sin(slope) * BIKE_CONFIG.slopeGravity * BIKE_CONFIG.stairDownhillGravityScale * deltaScale;
         velocity *= Math.pow(surface.rollingRetentionPerSecond, deltaScale / 60);
       }
       this.applyStairChatter(uphillGrade);
@@ -348,7 +358,11 @@ export class BikePhysics {
           sprinting ? surface.sprintTopSpeedKmh : surface.ridingTopSpeedKmh,
         );
         driveSpeedPenalty = Math.max(0, 1 - Math.max(0, velocity) / topSpeed);
-        const pedalAcceleration = bogTerrain ? 0.22 : sprinting ? 0.16 : 0.055;
+        const pedalAcceleration = bogTerrain
+          ? BIKE_CONFIG.bogPedalAcceleration
+          : sprinting
+            ? BIKE_CONFIG.sprintPedalAcceleration
+            : BIKE_CONFIG.regularPedalAcceleration;
         velocity +=
           pedalAcceleration *
           surface.grip *
@@ -357,29 +371,32 @@ export class BikePhysics {
           deltaScale;
       }
 
-      velocity += Math.sin(slope) * SLOPE_GRAVITY * deltaScale;
+      velocity += Math.sin(slope) * BIKE_CONFIG.slopeGravity * deltaScale;
       velocity *= Math.pow(surface.rollingRetentionPerSecond, deltaScale / 60);
     }
 
     if (input.pedal && !stairUphill) {
       const pedalSpin = bogTerrain
-        ? 0.16 * surface.grip * driveSpeedPenalty * (input.pedalPowerScale ?? 1)
-        : 0.16;
+        ? BIKE_CONFIG.bogPedalSpin * surface.grip * driveSpeedPenalty * (input.pedalPowerScale ?? 1)
+        : BIKE_CONFIG.regularPedalSpin;
       const angular =
-        Math.min(0.56, Math.abs(velocity) / WHEEL_RADIUS + pedalSpin);
+        Math.min(
+          BIKE_CONFIG.maxWheelAngularVelocity,
+          Math.abs(velocity) / BIKE_CONFIG.wheelRadius + pedalSpin,
+        );
       Body.setAngularVelocity(this.rearWheel, angular);
     } else if (stairUphill) {
       Body.setAngularVelocity(this.rearWheel, 0);
     }
     if (input.brake) {
       velocity =
-        Math.abs(velocity) < kmhToGameSpeed(1)
+        Math.abs(velocity) < kmhToGameSpeed(BIKE_CONFIG.brakeStopSpeedKmh)
           ? 0
-          : velocity - Math.sign(velocity) * 0.075 * deltaScale;
+          : velocity - Math.sign(velocity) * BIKE_CONFIG.brakeAcceleration * deltaScale;
     }
 
-    const reverseSpeedLimit = kmhToGameSpeed(10);
-    const downhillSpeedLimit = kmhToGameSpeed(MAX_DOWNHILL_SPEED_KMH);
+    const reverseSpeedLimit = kmhToGameSpeed(BIKE_CONFIG.reverseSpeedLimitKmh);
+    const downhillSpeedLimit = kmhToGameSpeed(BIKE_CONFIG.maxDownhillSpeedKmh);
     const activeSpeedLimit =
       input.pedal && surface.id !== "stairs" && !bogTerrain
         ? kmhToGameSpeed(sprinting ? surface.sprintTopSpeedKmh : surface.ridingTopSpeedKmh)
@@ -387,9 +404,17 @@ export class BikePhysics {
     velocity = Math.max(-reverseSpeedLimit, Math.min(activeSpeedLimit, velocity));
     Body.setVelocity(this.chassis, { x: velocity, y: this.chassis.velocity.y });
     this.frontWheel.friction = surface.grip;
-    this.rearWheel.friction = stairUphill ? 0.02 : surface.grip;
-    this.frontWheel.frictionStatic = Math.min(1, surface.grip + 0.12);
-    this.rearWheel.frictionStatic = stairUphill ? 0.02 : Math.min(1, surface.grip + 0.12);
+    this.rearWheel.friction = stairUphill ? BIKE_CONFIG.minimumFriction : surface.grip;
+    this.frontWheel.frictionStatic = Math.min(
+      BIKE_CONFIG.maximumFriction,
+      surface.grip + BIKE_CONFIG.frictionStaticBonus,
+    );
+    this.rearWheel.frictionStatic = stairUphill
+      ? BIKE_CONFIG.minimumFriction
+      : Math.min(
+          BIKE_CONFIG.maximumFriction,
+          surface.grip + BIKE_CONFIG.frictionStaticBonus,
+        );
     if (!input.pedal && surface.id !== "stairs") {
       Body.setAngularVelocity(
         this.rearWheel,
@@ -401,58 +426,46 @@ export class BikePhysics {
 
   private updateBikeLean(input: InputState, deltaScale: number): void {
     if (!this.grounded) {
-      if (input.lean !== 0) Body.setAngularVelocity(this.chassis, input.lean * 0.018 * deltaScale);
+      if (input.lean !== 0) {
+        Body.setAngularVelocity(
+          this.chassis,
+          input.lean * BIKE_CONFIG.airLeanAngularVelocity * deltaScale,
+        );
+      }
     } else {
       const speed = this.chassis.velocity.x;
       const weightShiftAngle =
         input.lean < 0
-          ? speed > 4.5 ? -0.25 : -0.09
-          : input.lean > 0 ? 0.18 : 0;
-      const targetAngle = Math.max(-0.65, Math.min(0.65, this.slope + weightShiftAngle));
+          ? speed > BIKE_CONFIG.weightShiftSpeedThreshold
+            ? BIKE_CONFIG.weightShiftBackwardFast
+            : BIKE_CONFIG.weightShiftBackwardSlow
+          : input.lean > 0
+            ? BIKE_CONFIG.weightShiftForward
+            : 0;
+      const targetAngle = Math.max(
+        -BIKE_CONFIG.maximumLeanAngle,
+        Math.min(BIKE_CONFIG.maximumLeanAngle, this.slope + weightShiftAngle),
+      );
       const pitchRate = Math.max(
-        -0.022,
-        Math.min(0.022, (targetAngle - this.chassis.angle) * 0.12 * deltaScale),
+        -BIKE_CONFIG.groundedPitchRate,
+        Math.min(
+          BIKE_CONFIG.groundedPitchRate,
+          (targetAngle - this.chassis.angle) * BIKE_CONFIG.groundedPitchCorrection * deltaScale,
+        ),
       );
       Body.setAngularVelocity(this.chassis, pitchRate);
     }
   }
 
-  private updateRunnerVelocity(
-    input: InputState,
-    surface: SurfaceDefinition,
-    slope: number,
-    deltaScale: number,
-  ): void {
-    if (!this.runner) return;
-    this.runner.friction = surface.id === "stairs" ? 0.96 : 0.04;
-    this.runner.frictionStatic = surface.id === "stairs" ? 1 : 0.5;
-    const forward = input.pedal || input.right;
-    const backward = input.left;
-    const runningSpeedKmh = input.sprint ? surface.runningSprintTopSpeedKmh : surface.runningTopSpeedKmh;
-    const uphillMultiplier =
-      slope < -0.08 && surface.id !== "stairs"
-        ? Math.max(0.8, 1 + Math.sin(slope) * 0.4)
-        : 1;
-    const target = forward
-      ? kmhToGameSpeed(runningSpeedKmh * uphillMultiplier)
-      : backward
-        ? -kmhToGameSpeed(8)
-        : 0;
-    const acceleration = forward || backward ? 0.35 : 0.18;
-    const nextVelocity = this.runner.velocity.x + (target - this.runner.velocity.x) * Math.min(1, acceleration * deltaScale);
-    Body.setVelocity(this.runner, {
-      x: Math.abs(nextVelocity) < 0.08 && !forward && !backward ? 0 : nextVelocity,
-      y: this.runner.velocity.y,
-    });
-  }
-
   private applyStairChatter(uphillGrade: number): void {
-    const stepIndex = Math.floor((this.chassis.position.x - 6380) / STAIR_STEP_WIDTH);
+    const stepIndex = Math.floor(this.chassis.position.x / BIKE_CONFIG.stairStepWidth);
     if (stepIndex === this.stairStepIndex) return;
     this.stairStepIndex = stepIndex;
-    if (Math.abs(uphillGrade) < 0.02) return;
+    if (Math.abs(uphillGrade) < BIKE_CONFIG.stairSlopeThreshold) return;
 
-    const bump = uphillGrade > 0.02 ? STAIR_UPHILL_BUMP : STAIR_DOWNHILL_BUMP;
+    const bump = uphillGrade > BIKE_CONFIG.stairSlopeThreshold
+      ? BIKE_CONFIG.stairUphillBump
+      : BIKE_CONFIG.stairDownhillBump;
     for (const wheel of [this.frontWheel, this.rearWheel]) {
       Body.setVelocity(wheel, {
         x: wheel.velocity.x,
@@ -462,17 +475,27 @@ export class BikePhysics {
   }
 
   private updateGrounding(): void {
-    if (this.mode === "running" && this.runner) {
-      const body = this.runner;
+    if (this.rider.mode === "running" && this.rider.body) {
+      const body = this.rider.body;
       const ground = this.course.heightAt(body.position.x);
-      this.grounded = body.position.y + 13 >= ground - 16 && body.position.y + 13 < ground + 22;
-      if (!this.grounded) this.airTime += 1 / 60;
+      this.grounded =
+        body.position.y + PHYSICS_CONFIG.rider.bodyRadius >= ground - PHYSICS_CONFIG.rider.groundAboveTolerance &&
+        body.position.y + PHYSICS_CONFIG.rider.bodyRadius < ground + PHYSICS_CONFIG.rider.groundBelowTolerance;
+      if (!this.grounded) {
+        this.airTime += 1 / PHYSICS_CONFIG.world.simulationStepsPerSecond;
+      }
     } else {
       const frontGround = this.wheelOnGround(this.frontWheel);
       const rearGround = this.wheelOnGround(this.rearWheel);
       this.grounded = frontGround || rearGround;
-      if (!this.grounded) this.airTime += 1 / 60;
-      if (!this.previousGrounded && this.grounded && this.airTime > 0.16) {
+      if (!this.grounded) {
+        this.airTime += 1 / PHYSICS_CONFIG.world.simulationStepsPerSecond;
+      }
+      if (
+        !this.previousGrounded &&
+        this.grounded &&
+        this.airTime > PHYSICS_CONFIG.jump.landingMinimumAirTimeSeconds
+      ) {
         this.pendingLanding = {
           airTime: this.airTime,
           angle: this.chassis.angle,
@@ -487,15 +510,18 @@ export class BikePhysics {
 
   private wheelOnGround(wheel: MatterBody): boolean {
     const ground = this.course.heightAt(wheel.position.x);
-    const bottom = wheel.position.y + WHEEL_RADIUS;
-    return bottom >= ground - 24 && bottom < ground + 38;
+    const bottom = wheel.position.y + BIKE_CONFIG.wheelRadius;
+    return (
+      bottom >= ground - BIKE_CONFIG.wheelGroundToleranceAbove &&
+      bottom < ground + BIKE_CONFIG.wheelGroundToleranceBelow
+    );
   }
 
   private setBikeStored(stored: boolean): void {
     for (const [body, mask] of [
-      [this.chassis, FRAME_MASK],
-      [this.frontWheel, WHEEL_MASK],
-      [this.rearWheel, WHEEL_MASK],
+      [this.chassis, BIKE_CONFIG.frameMask],
+      [this.frontWheel, BIKE_CONFIG.wheelMask],
+      [this.rearWheel, BIKE_CONFIG.wheelMask],
     ] as const) {
       Body.setStatic(body, stored);
       body.collisionFilter.mask = stored ? 0 : mask;
@@ -503,11 +529,17 @@ export class BikePhysics {
   }
 
   private placeBike(x: number, ground: number): void {
-    const frontX = x + WHEEL_HALFBASE;
-    const rearX = x - WHEEL_HALFBASE;
-    Body.setPosition(this.chassis, { x, y: ground - WHEEL_RADIUS - FRAME_TO_HUB_Y });
-    Body.setPosition(this.frontWheel, { x: frontX, y: this.course.heightAt(frontX) - WHEEL_RADIUS });
-    Body.setPosition(this.rearWheel, { x: rearX, y: this.course.heightAt(rearX) - WHEEL_RADIUS });
+    const frontX = x + BIKE_CONFIG.wheelHalfbase;
+    const rearX = x - BIKE_CONFIG.wheelHalfbase;
+    Body.setPosition(this.chassis, { x, y: ground - BIKE_CONFIG.chassisGroundOffset });
+    Body.setPosition(this.frontWheel, {
+      x: frontX,
+      y: this.course.heightAt(frontX) - BIKE_CONFIG.wheelRadius,
+    });
+    Body.setPosition(this.rearWheel, {
+      x: rearX,
+      y: this.course.heightAt(rearX) - BIKE_CONFIG.wheelRadius,
+    });
     Body.setAngle(this.chassis, 0);
     Body.setAngle(this.frontWheel, 0);
     Body.setAngle(this.rearWheel, 0);

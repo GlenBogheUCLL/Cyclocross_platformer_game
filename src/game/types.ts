@@ -3,6 +3,7 @@ import type { Body } from "matter-js";
 export type SurfaceId = "hardpack" | "grass" | "mud" | "sand" | "stairs" | "wood" | "rock";
 export type RiderMode = "riding" | "running";
 export type RacePhase = "home" | "countdown" | "racing" | "paused" | "crashed" | "finished";
+export type RaceThemeId = "MUD" | "SAND" | "SNOW";
 
 export interface SurfaceDefinition {
   id: SurfaceId;
@@ -15,6 +16,8 @@ export interface SurfaceDefinition {
   sprintTopSpeedKmh: number;
   runningTopSpeedKmh: number;
   runningSprintTopSpeedKmh: number;
+  staminaDrainMultiplier: number;
+  terrainEffortMultiplier: number;
 }
 
 export interface TerrainPoint {
@@ -30,6 +33,7 @@ export interface TerrainZone {
   end: number;
   points: TerrainPoint[];
   visualPoints?: TerrainPoint[];
+  surfaceOverrides?: Partial<SurfaceDefinition>;
   underlay?: {
     surface: SurfaceId;
     points: TerrainPoint[];
@@ -101,6 +105,7 @@ export interface GameSnapshot {
   score: number;
   combo: number;
   surface: SurfaceDefinition;
+  theme: RaceThemeId;
   zones: TerrainZone[];
   obstacles: CourseObstacle[];
   collectibles: Collectible[];

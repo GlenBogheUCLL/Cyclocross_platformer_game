@@ -1,6 +1,6 @@
 import type { Body } from "matter-js";
-import { SURFACES } from "./course";
-import type { GameSnapshot, TerrainPoint, TerrainZone } from "./types";
+import { getTheme } from "../config/themeConfig";
+import type { GameSnapshot, RaceThemeId, TerrainPoint, TerrainZone } from "./types";
 
 const TWO_PI = Math.PI * 2;
 const RUNNER_VISUAL_SCALE = 0.9;
@@ -35,7 +35,7 @@ export class Renderer {
 
     ctx.save();
     ctx.translate(-game.cameraX, verticalOffset);
-    this.drawCourse(game.zones, width, game.cameraX);
+    this.drawCourse(game.zones, width, game.cameraX, game.theme);
     this.drawCourseDetails(game.zones, game.cameraX, width);
     this.drawCheckpoints(game);
     this.drawCollectibles(game);
@@ -60,18 +60,19 @@ export class Renderer {
 
   private drawSky(game: GameSnapshot): void {
     const ctx = this.context;
+    const background = getTheme(game.theme).background;
     const sky = ctx.createLinearGradient(0, 0, 0, game.height);
-    sky.addColorStop(0, "#c8ddd2");
-    sky.addColorStop(0.46, "#e5e2c9");
-    sky.addColorStop(0.72, "#f2cb91");
-    sky.addColorStop(1, "#e5ae72");
+    sky.addColorStop(0, background.sky[0]);
+    sky.addColorStop(0.46, background.sky[1]);
+    sky.addColorStop(0.72, background.sky[2]);
+    sky.addColorStop(1, background.sky[3]);
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, game.width, game.height);
 
     const glowX = game.width * 0.73;
     const glowY = game.height * 0.22;
     const glow = ctx.createRadialGradient(glowX, glowY, 2, glowX, glowY, game.height * 0.48);
-    glow.addColorStop(0, "rgba(255,244,204,.76)");
+    glow.addColorStop(0, background.glow);
     glow.addColorStop(1, "rgba(255,244,204,0)");
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, game.width, game.height * 0.78);
@@ -88,12 +89,13 @@ export class Renderer {
 
   private drawParallax(game: GameSnapshot): void {
     const ctx = this.context;
+    const background = getTheme(game.theme).background;
     const horizon = game.height * 0.61;
-    this.drawRidge(game, horizon - 52, 0.14, "#b2c5ab", 105, 290);
-    this.drawRidge(game, horizon - 18, 0.24, "#829b7d", 78, 235);
-    this.drawRidge(game, horizon + 16, 0.38, "#617c65", 56, 170);
+    this.drawRidge(game, horizon - 52, 0.14, background.distantRidge, 105, 290);
+    this.drawRidge(game, horizon - 18, 0.24, background.middleRidge, 78, 235);
+    this.drawRidge(game, horizon + 16, 0.38, background.nearRidge, 56, 170);
     this.drawTreeLine(game, horizon + 40);
-    ctx.fillStyle = "rgba(243,229,190,.34)";
+    ctx.fillStyle = background.horizonWash;
     ctx.fillRect(0, horizon + 30, game.width, game.height - horizon - 30);
   }
 
@@ -115,13 +117,14 @@ export class Renderer {
 
   private drawTreeLine(game: GameSnapshot, baseline: number): void {
     const ctx = this.context;
+    const background = getTheme(game.theme).background;
     const start = Math.floor(game.cameraX * 0.54 / 76) * 76 - 76;
     for (let x = start; x < game.cameraX * 0.54 + game.width + 90; x += 76) {
       const screenX = x - game.cameraX * 0.54;
       const height = 45 + (Math.sin(x * 0.071) + 1) * 27;
-      ctx.fillStyle = "#536d59";
+      ctx.fillStyle = background.treeTrunk;
       ctx.fillRect(screenX - 2, baseline - height * 0.25, 4, height * 0.55);
-      ctx.fillStyle = "#45634f";
+      ctx.fillStyle = background.treeCanopy;
       ctx.beginPath();
       ctx.moveTo(screenX, baseline - height);
       ctx.lineTo(screenX - height * 0.34, baseline - height * 0.2);
@@ -135,19 +138,25 @@ export class Renderer {
     }
   }
 
-  private drawCourse(zones: TerrainZone[], width: number, cameraX: number): void {
+  private drawCourse(
+    zones: TerrainZone[],
+    width: number,
+    cameraX: number,
+    themeId: RaceThemeId,
+  ): void {
     const ctx = this.context;
     const left = cameraX - 250;
     const right = cameraX + width + 250;
+    const palette = getTheme(themeId).surfaceColors;
     for (const zone of zones) {
       if (zone.end < left || zone.start > right) continue;
-      const surface = SURFACES[zone.surface];
+      const surface = palette[zone.surface];
       const gradient = ctx.createLinearGradient(0, zone.points[0]!.y, 0, this.height + 600);
       gradient.addColorStop(0, surface.color);
       gradient.addColorStop(0.12, this.shade(surface.color, -18));
       gradient.addColorStop(1, this.shade(surface.color, -44));
       if (zone.underlay) {
-        const underlaySurface = SURFACES[zone.underlay.surface];
+        const underlaySurface = palette[zone.underlay.surface];
         const underlayGradient = ctx.createLinearGradient(0, zone.underlay.points[0]!.y, 0, this.height + 600);
         underlayGradient.addColorStop(0, underlaySurface.color);
         underlayGradient.addColorStop(0.12, this.shade(underlaySurface.color, -18));
