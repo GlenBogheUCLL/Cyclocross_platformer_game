@@ -38,11 +38,14 @@ npm run preview
 
 Build hop charge by holding the hop button, then release for a higher jump. Shift weight on the ground to set up a jump; leaning back at speed lifts the front wheel into a small wheelie. During a bunny-hop, lean back to lift the front wheel first, then forward to bring the rear wheel through. Use left/right pitch control in the air to improve the landing angle and earn style points. Hold Shift while pedaling for a stronger bike sprint: the rider stands farther out of the saddle, with a larger acceleration and top-speed boost. Hitting a barrier with a wheel can cause a crash; running lets you vault obstacles safely. Running ignores mud drag, and remounting with forward momentum gives a small speed boost.
 
+The HUD stamina bar drains while sprinting or pushing uphill and refills when you ease off. Sand and deep mud increase stamina use; after reaching zero, sprinting stays locked until stamina recovers to 25%.
+
 ## What is in the game
 
 - A multi-section time-trial course: start straight, rolling meadow, a rideable raised wooden flyover, deep mud, sand pit, a stepped run-up, technical descent, forest line, and finish sprint.
 - A Matter.js bike made from a stiff chassis and two independently colliding wheels. Hubs stay fixed to the frame; tire collisions provide the arcade-scale ground response without a bouncing suspension system.
 - Momentum-based pedaling and coasting, with rider feet following the rotating pedals, braking, surface-specific grip and drag, bunny-hops, ground weight shifts and wheelies, air pitch control, and slope-sensitive landings. Holding Shift while pedaling adds a stronger out-of-saddle sprint.
+- A stamina bar that limits sprinting, charges extra effort while climbing, and drains faster during exertion on sand or in deep mud.
 - A riding/running state switch with consistent jersey/shorts colors, an upright running pose with frame-height torso and legs, and the bike's matching frame and wheel geometry carried across the rider's shoulder. Running sprint, barrier vaults, and mud immunity are supported. Pedaling is disabled on the stepped run-up, so dismount with `E` and run the bike up the stairs.
 - A tall, suspended wooden flyover over a grassy lower ground, built into the terrain collision profile so the bike can ride up to its elevated plank deck and descend the other side.
 - Obstacles, collectible line tokens, checkpoint recovery with a time penalty, style scoring, streaks, a progress display, and a locally stored personal best.

@@ -3,10 +3,15 @@ import { Course } from "./course";
 import { InputController } from "./input";
 import { BikePhysics } from "./physics";
 import { Renderer } from "./renderer";
-import type { Checkpoint, GameSnapshot, RacePhase } from "./types";
+import type { Checkpoint, GameSnapshot, InputState, RacePhase, SurfaceDefinition } from "./types";
 
 const BEST_TIME_KEY = "mudline:best-time:v1";
 const FIXED_STEP_MS = 1000 / 60;
+const MAX_STAMINA = 100;
+const SPRINT_RECOVERY_THRESHOLD = 25;
+const SPRINT_STAMINA_DRAIN = 22;
+const CLIMB_STAMINA_DRAIN = 10;
+const STAMINA_RECOVERY_RATE = 16;
 
 function required<T extends Element>(selector: string): T {
   const element = document.querySelector<T>(selector);
@@ -45,6 +50,10 @@ export class Game {
     timer: required<HTMLElement>("#timer-value"),
     speed: required<HTMLElement>("#speed-value"),
     speedFill: required<HTMLElement>("#speed-meter-fill"),
+    staminaCard: required<HTMLElement>("#stamina-card"),
+    staminaValue: required<HTMLElement>("#stamina-value"),
+    staminaFill: required<HTMLElement>("#stamina-meter-fill"),
+    staminaStatus: required<HTMLElement>("#stamina-status"),
     state: required<HTMLElement>("#state-value"),
     surface: required<HTMLElement>("#surface-value"),
     traction: required<HTMLElement>("#traction-value"),
@@ -69,6 +78,8 @@ export class Game {
   private elapsed = 0;
   private penalty = 0;
   private score = 0;
+  private stamina = MAX_STAMINA;
+  private sprintLockedUntilRecovery = false;
   private combo = 0;
   private comboDeadline = 0;
   private hopCharge = 0;
@@ -200,7 +211,8 @@ export class Game {
       }
     }
 
-    this.physics.update(input, surface, slope);
+    const physicsInput = this.updateStamina(input, surface, slope);
+    this.physics.update(physicsInput, surface, slope);
     this.vaultTimer = Math.max(0, this.vaultTimer - FIXED_STEP_MS / 1000);
     this.updateObstacles();
     this.collectTokens();
@@ -366,6 +378,23 @@ export class Game {
     this.ui.timer.textContent = formatTime(this.elapsed + this.penalty);
     this.ui.speed.textContent = String(kmh).padStart(2, "0");
     this.ui.speedFill.style.width = `${clamp(kmh / 74, 0, 1) * 100}%`;
+    const staminaPercent = Math.round(this.stamina);
+    this.ui.staminaValue.textContent = `${staminaPercent}%`;
+    this.ui.staminaFill.style.width = `${staminaPercent}%`;
+    this.ui.staminaCard.setAttribute("aria-valuenow", String(staminaPercent));
+    this.ui.staminaCard.setAttribute(
+      "aria-valuetext",
+      this.sprintLockedUntilRecovery
+        ? `${staminaPercent}% stamina; sprint locked until ${SPRINT_RECOVERY_THRESHOLD}%`
+        : `${staminaPercent}% stamina`,
+    );
+    this.ui.staminaStatus.textContent = this.sprintLockedUntilRecovery
+      ? `RECOVER TO ${SPRINT_RECOVERY_THRESHOLD}%`
+      : staminaPercent <= 25
+        ? "LOW"
+        : "READY";
+    this.ui.staminaCard.classList.toggle("stamina-low", staminaPercent <= 25 && staminaPercent > 0);
+    this.ui.staminaCard.classList.toggle("stamina-empty", staminaPercent === 0);
     this.ui.state.textContent = this.physics.riderMode === "riding" ? "ON BIKE" : "CARRYING BIKE";
     this.ui.surface.textContent = surface.label;
     this.ui.traction.textContent =
@@ -385,6 +414,38 @@ export class Game {
     const zone = this.course.zoneAt(x);
     this.ui.status.textContent = this.phase === "home" ? "READY AT THE LINE" : `${zone.label} · ${Math.round(progress * 100)}%`;
     if (force) this.ui.homeBest.textContent = this.getBestTime() === null ? "—:—.—" : formatTime(this.getBestTime()!);
+  }
+
+  private updateStamina(input: InputState, surface: SurfaceDefinition, slope: number): InputState {
+    const running = this.physics.riderMode === "running";
+    const movingForward = running ? input.pedal || input.right : input.pedal;
+    const sprintRequested = movingForward && (running ? input.sprint : input.bikeSprint);
+    const sprinting = sprintRequested && !this.sprintLockedUntilRecovery && this.stamina > 0;
+    const climbing = movingForward && slope < -0.08;
+    const terrainMultiplier = surface.id === "mud" ? 1.8 : surface.id === "sand" ? 1.5 : 1;
+    const exertionRate =
+      (sprinting ? SPRINT_STAMINA_DRAIN : 0) +
+      (climbing ? CLIMB_STAMINA_DRAIN : 0);
+
+    if (exertionRate > 0) {
+      this.stamina = Math.max(
+        0,
+        this.stamina - exertionRate * terrainMultiplier * (FIXED_STEP_MS / 1000),
+      );
+    } else {
+      this.stamina = Math.min(
+        MAX_STAMINA,
+        this.stamina + STAMINA_RECOVERY_RATE * (FIXED_STEP_MS / 1000),
+      );
+    }
+
+    if (this.stamina === 0) this.sprintLockedUntilRecovery = true;
+    if (this.sprintLockedUntilRecovery && this.stamina >= SPRINT_RECOVERY_THRESHOLD) {
+      this.sprintLockedUntilRecovery = false;
+    }
+
+    if (this.stamina > 0 && !this.sprintLockedUntilRecovery) return input;
+    return { ...input, sprint: false, bikeSprint: false };
   }
 
   private updateFinishScreen(): void {
@@ -421,6 +482,8 @@ export class Game {
     this.elapsed = 0;
     this.penalty = 0;
     this.score = 0;
+    this.stamina = MAX_STAMINA;
+    this.sprintLockedUntilRecovery = false;
     this.combo = 0;
     this.comboDeadline = 0;
     this.hopCharge = 0;
