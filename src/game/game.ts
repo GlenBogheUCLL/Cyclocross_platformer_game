@@ -1,14 +1,20 @@
 import { Body } from "matter-js";
 import {
   BASIC_JERSEYS,
-  DEFAULT_RIDER_CUSTOMIZATION,
+  BAR_TAPE_COLORS,
+  DEFAULT_CUSTOMIZATION,
+  FRAME_COLORS,
   GLASSES_COLORS,
   HELMET_COLORS,
   PANTS_COLORS,
   SPECIAL_JERSEYS,
-  loadRiderCustomization,
-  saveRiderCustomization,
+  SPECIAL_FRAME_PAINTS,
+  WHEEL_TIRE_PRESETS,
+  loadCustomization,
+  saveCustomization as saveCustomizationData,
+  type BikeCustomization,
   type ColorOption,
+  type Customization,
   type JerseyStyle,
   type RiderCustomization,
 } from "../config/customizationConfig";
@@ -131,9 +137,13 @@ export class Game {
   private checkpointIndex = 0;
   private airStyle = 0;
   private showFinishFlash = false;
-  private customization: RiderCustomization = loadRiderCustomization();
-  private customizationDraft: RiderCustomization = { ...DEFAULT_RIDER_CUSTOMIZATION };
+  private customization: Customization = loadCustomization();
+  private customizationDraft: Customization = {
+    rider: { ...DEFAULT_CUSTOMIZATION.rider },
+    bike: { ...DEFAULT_CUSTOMIZATION.bike },
+  };
   private customizationOpen = false;
+  private customizationTab: "rider" | "bike" = "rider";
   private previewMode: "bike" | "running" = "bike";
 
   constructor(
@@ -547,6 +557,16 @@ export class Game {
     required<HTMLButtonElement>("#customization-close").addEventListener("click", () => this.closeCustomization());
     required<HTMLButtonElement>("#randomize-customization").addEventListener("click", () => this.randomizeCustomization());
     required<HTMLButtonElement>("#save-customization").addEventListener("click", () => this.saveCustomization());
+    document.querySelectorAll<HTMLButtonElement>("[data-customization-tab]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const tab = button.dataset.customizationTab;
+        if (tab !== "rider" && tab !== "bike") {
+          throw new Error(`Unknown customization tab: ${tab}`);
+        }
+        this.customizationTab = tab;
+        this.updateCustomizationTab();
+      });
+    });
     document.querySelectorAll<HTMLButtonElement>("[data-preview-mode]").forEach((button) => {
       button.addEventListener("click", () => {
         const mode = button.dataset.previewMode;
@@ -572,9 +592,14 @@ export class Game {
 
   private openCustomization(): void {
     if (this.phase !== "home") return;
-    this.customizationDraft = { ...this.customization };
+    this.customizationDraft = {
+      rider: { ...this.customization.rider },
+      bike: { ...this.customization.bike },
+    };
+    this.customizationTab = "rider";
     this.ui.customizationStatus.textContent = "";
     this.customizationOpen = true;
+    this.updateCustomizationTab();
     this.renderCustomizationOptions();
     this.setOverlayVisibility();
     required<HTMLButtonElement>("#save-customization").focus();
@@ -589,24 +614,36 @@ export class Game {
 
   private saveCustomization(): void {
     try {
-      saveRiderCustomization(this.customizationDraft);
+      saveCustomizationData(this.customizationDraft);
     } catch (error) {
-      console.error("Could not save rider customization to local storage.", error);
+      console.error("Could not save customization to local storage.", error);
       this.ui.customizationStatus.textContent = "Could not save this kit in your browser. Try again.";
       return;
     }
-    this.customization = { ...this.customizationDraft };
+    this.customization = {
+      rider: { ...this.customizationDraft.rider },
+      bike: { ...this.customizationDraft.bike },
+    };
     this.renderer.setCustomization(this.customization);
     this.closeCustomization();
   }
 
   private randomizeCustomization(): void {
-    this.customizationDraft = {
-      jersey: this.randomId([...BASIC_JERSEYS, ...SPECIAL_JERSEYS]),
-      pants: this.randomId(PANTS_COLORS),
-      helmet: this.randomId(HELMET_COLORS),
-      glasses: this.randomId(GLASSES_COLORS),
-    };
+    if (this.customizationTab === "rider") {
+      this.customizationDraft.rider = {
+        jersey: this.randomId([...BASIC_JERSEYS, ...SPECIAL_JERSEYS]),
+        pants: this.randomId(PANTS_COLORS),
+        helmet: this.randomId(HELMET_COLORS),
+        glasses: this.randomId(GLASSES_COLORS),
+      };
+    } else {
+      this.customizationDraft.bike = {
+        frameColor: this.randomId(FRAME_COLORS),
+        specialPaint: this.randomId([{ id: "none" }, ...SPECIAL_FRAME_PAINTS]),
+        wheels: this.randomId(WHEEL_TIRE_PRESETS),
+        barTape: this.randomId(BAR_TAPE_COLORS),
+      };
+    }
     this.renderCustomizationOptions();
   }
 
@@ -614,18 +651,56 @@ export class Game {
     return options[Math.floor(Math.random() * options.length)]!.id;
   }
 
-  private updateCustomizationDraft(field: keyof RiderCustomization, value: string): void {
-    this.customizationDraft = { ...this.customizationDraft, [field]: value };
+  private updateRiderCustomizationDraft(field: keyof RiderCustomization, value: string): void {
+    this.customizationDraft.rider = { ...this.customizationDraft.rider, [field]: value };
     this.ui.customizationStatus.textContent = "";
     this.renderCustomizationOptions();
+  }
+
+  private updateBikeCustomizationDraft(field: keyof BikeCustomization, value: string): void {
+    this.customizationDraft.bike = {
+      ...this.customizationDraft.bike,
+      [field]: value,
+      ...(field === "frameColor" ? { specialPaint: "none" } : {}),
+    };
+    this.ui.customizationStatus.textContent = "";
+    this.renderCustomizationOptions();
+  }
+
+  private updateCustomizationTab(): void {
+    required<HTMLElement>("#rider-customization-panel").hidden = this.customizationTab !== "rider";
+    required<HTMLElement>("#bike-customization-panel").hidden = this.customizationTab !== "bike";
+    document.querySelectorAll<HTMLButtonElement>("[data-customization-tab]").forEach((button) => {
+      const selected = button.dataset.customizationTab === this.customizationTab;
+      button.setAttribute("aria-selected", String(selected));
+      button.tabIndex = selected ? 0 : -1;
+    });
+    required<HTMLButtonElement>("#randomize-customization").textContent =
+      `RANDOMIZE ${this.customizationTab.toUpperCase()} KIT`;
   }
 
   private renderCustomizationOptions(): void {
     this.renderJerseySwatches("#basic-jersey-options", BASIC_JERSEYS);
     this.renderJerseySwatches("#special-jersey-options", SPECIAL_JERSEYS);
-    this.renderColorSwatches("#pants-options", PANTS_COLORS, "pants");
-    this.renderColorSwatches("#helmet-options", HELMET_COLORS, "helmet");
-    this.renderColorSwatches("#glasses-options", GLASSES_COLORS, "glasses");
+    this.renderColorSwatches(
+      "#pants-options",
+      PANTS_COLORS,
+      this.customizationDraft.rider.pants,
+      (id) => this.updateRiderCustomizationDraft("pants", id),
+    );
+    this.renderColorSwatches(
+      "#helmet-options",
+      HELMET_COLORS,
+      this.customizationDraft.rider.helmet,
+      (id) => this.updateRiderCustomizationDraft("helmet", id),
+    );
+    this.renderColorSwatches(
+      "#glasses-options",
+      GLASSES_COLORS,
+      this.customizationDraft.rider.glasses,
+      (id) => this.updateRiderCustomizationDraft("glasses", id),
+    );
+    this.renderBikeOptions();
     this.renderCustomizationPreview();
   }
 
@@ -633,21 +708,41 @@ export class Game {
     const container = required<HTMLDivElement>(containerSelector);
     container.replaceChildren();
     for (const jersey of options) {
-      const selected = this.customizationDraft.jersey === jersey.id;
+      const selected = this.customizationDraft.rider.jersey === jersey.id;
       const button = this.createSwatchButton(
         jersey.name,
         this.jerseySwatchBackground(jersey),
         selected,
       );
-      button.addEventListener("click", () => this.updateCustomizationDraft("jersey", jersey.id));
+      button.addEventListener("click", () => this.updateRiderCustomizationDraft("jersey", jersey.id));
       container.append(button);
     }
+  }
+
+  private renderBikeOptions(): void {
+    this.renderColorSwatches(
+      "#frame-color-options",
+      FRAME_COLORS,
+      this.customizationDraft.bike.specialPaint === "none"
+        ? this.customizationDraft.bike.frameColor
+        : "",
+      (id) => this.updateBikeCustomizationDraft("frameColor", id),
+    );
+    this.renderFramePaintSwatches();
+    this.renderWheelTireSwatches();
+    this.renderColorSwatches(
+      "#bar-tape-options",
+      BAR_TAPE_COLORS,
+      this.customizationDraft.bike.barTape,
+      (id) => this.updateBikeCustomizationDraft("barTape", id),
+    );
   }
 
   private renderColorSwatches(
     containerSelector: string,
     options: readonly ColorOption[],
-    field: "pants" | "helmet" | "glasses",
+    selectedId: string,
+    onSelect: (id: string) => void,
   ): void {
     const container = required<HTMLDivElement>(containerSelector);
     container.replaceChildren();
@@ -655,9 +750,54 @@ export class Game {
       const button = this.createSwatchButton(
         option.name,
         option.color,
-        this.customizationDraft[field] === option.id,
+        selectedId === option.id,
       );
-      button.addEventListener("click", () => this.updateCustomizationDraft(field, option.id));
+      button.addEventListener("click", () => onSelect(option.id));
+      container.append(button);
+    }
+  }
+
+  private renderFramePaintSwatches(): void {
+    const container = required<HTMLDivElement>("#special-frame-options");
+    container.replaceChildren();
+    for (const paint of SPECIAL_FRAME_PAINTS) {
+      const basePaint = paint.forkColor
+        ? `linear-gradient(135deg, ${paint.baseColor} 0 72%, ${paint.forkColor} 72% 100%)`
+        : paint.baseColor;
+      const accentStops = ["transparent 0%"];
+      paint.accentColors.forEach((color, index) => {
+        const start = 18 + index * 14;
+        accentStops.push(
+          `transparent ${start}%`,
+          `${color} ${start}%`,
+          `${color} ${start + 8}%`,
+          `transparent ${start + 8}%`,
+        );
+      });
+      accentStops.push("transparent 100%");
+      const background = paint.accentColors.length > 0
+        ? `linear-gradient(135deg, ${accentStops.join(", ")}), ${basePaint}`
+        : basePaint;
+      const button = this.createSwatchButton(
+        paint.name,
+        background,
+        this.customizationDraft.bike.specialPaint === paint.id,
+      );
+      button.addEventListener("click", () => this.updateBikeCustomizationDraft("specialPaint", paint.id));
+      container.append(button);
+    }
+  }
+
+  private renderWheelTireSwatches(): void {
+    const container = required<HTMLDivElement>("#wheel-tire-options");
+    container.replaceChildren();
+    for (const preset of WHEEL_TIRE_PRESETS) {
+      const button = this.createSwatchButton(
+        preset.name,
+        `radial-gradient(circle, ${preset.rimColor} 0 42%, ${preset.tireColor} 44% 100%)`,
+        this.customizationDraft.bike.wheels === preset.id,
+      );
+      button.addEventListener("click", () => this.updateBikeCustomizationDraft("wheels", preset.id));
       container.append(button);
     }
   }

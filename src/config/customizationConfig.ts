@@ -28,7 +28,41 @@ export interface RiderCustomization {
   glasses: string;
 }
 
-const CUSTOMIZATION_STORAGE_KEY = "mudline:rider-customization:v1";
+export interface BikeCustomization {
+  frameColor: string;
+  specialPaint: string;
+  wheels: string;
+  barTape: string;
+}
+
+export interface Customization {
+  rider: RiderCustomization;
+  bike: BikeCustomization;
+}
+
+export interface WheelTirePreset {
+  id: string;
+  name: string;
+  rimColor: string;
+  tireColor: string;
+}
+
+export interface SpecialFramePaint {
+  id: string;
+  name: string;
+  baseColor: string;
+  accentColors: readonly string[];
+  forkColor?: string;
+}
+
+export interface BikeFrameAppearance {
+  baseColor: string;
+  accentColors: readonly string[];
+  forkColor?: string;
+}
+
+const CUSTOMIZATION_STORAGE_KEY = "mudline:customization:v2";
+const LEGACY_RIDER_CUSTOMIZATION_STORAGE_KEY = "mudline:rider-customization:v1";
 
 export const BASIC_JERSEYS: readonly JerseyStyle[] = [
   { id: "jersey-red", name: "Red", baseColor: "#D52B1E", stripes: [] },
@@ -151,11 +185,75 @@ export const GLASSES_COLORS: readonly ColorOption[] = [
   { id: "glasses-clear", name: "Clear / Silver", color: "#D4DEE0" },
 ];
 
+export const FRAME_COLORS: readonly ColorOption[] = [
+  { id: "frame-carbon", name: "Matte Carbon Black", color: "#202323" },
+  { id: "frame-white", name: "Gloss White", color: "#F4F1E8" },
+  { id: "frame-belgian-blue", name: "Belgian Sky Blue", color: "#55B7E8" },
+  { id: "frame-red", name: "Racing Red", color: "#D52B1E" },
+  { id: "frame-neon-orange", name: "Neon Orange", color: "#F07824" },
+  { id: "frame-celeste", name: "Celeste Teal", color: "#66C7B5" },
+  { id: "frame-emerald", name: "Emerald Green", color: "#16834A" },
+  { id: "frame-titanium", name: "Titanium Silver", color: "#AEB8B4" },
+  { id: "frame-hot-pink", name: "Hot Pink", color: "#E94C9B" },
+  { id: "frame-royal-blue", name: "Royal Blue", color: "#21468B" },
+];
+
+export const SPECIAL_FRAME_PAINTS: readonly SpecialFramePaint[] = [
+  {
+    id: "world-champ-frame",
+    name: "World Champ Frame",
+    baseColor: "#FFFFFF",
+    accentColors: ["#0085C7", "#DF0024", "#000000", "#F4C300", "#009F3D"],
+  },
+  {
+    id: "gold-champion-frame",
+    name: "Gold Champion Frame",
+    baseColor: "#D5A528",
+    accentColors: [],
+    forkColor: "#202323",
+  },
+  {
+    id: "stealth-mud-frame",
+    name: "Stealth Mud Frame",
+    baseColor: "#202323",
+    accentColors: ["#E8F21A"],
+  },
+];
+
+export const WHEEL_TIRE_PRESETS: readonly WheelTirePreset[] = [
+  { id: "wheels-classic-black", name: "Classic Black Rims + Black Tires", rimColor: "#202323", tireColor: "#202323" },
+  { id: "wheels-carbon-gumwall", name: "Deep Carbon Rims + Tan / Gumwall Cross Tires", rimColor: "#202323", tireColor: "#B98250" },
+  { id: "wheels-silver-alloy", name: "Silver Alloy Rims + Black Tires", rimColor: "#C3CBC8", tireColor: "#202323" },
+  { id: "wheels-white-gumwall", name: "White Aero Rims + Gumwall Tires", rimColor: "#F4F1E8", tireColor: "#B98250" },
+  { id: "wheels-gold-accent", name: "Gold Accent Rims + Black Tires", rimColor: "#D5A528", tireColor: "#202323" },
+];
+
+export const BAR_TAPE_COLORS: readonly ColorOption[] = [
+  { id: "tape-black", name: "Black", color: "#202323" },
+  { id: "tape-white", name: "White", color: "#F4F1E8" },
+  { id: "tape-red", name: "Red", color: "#D52B1E" },
+  { id: "tape-neon-yellow", name: "Neon Yellow", color: "#E8F21A" },
+  { id: "tape-celeste", name: "Celeste Teal", color: "#66C7B5" },
+  { id: "tape-sky-blue", name: "Sky Blue", color: "#55B7E8" },
+];
+
 export const DEFAULT_RIDER_CUSTOMIZATION: RiderCustomization = {
   jersey: "jersey-orange",
   pants: "pants-black",
   helmet: "helmet-orange",
   glasses: "glasses-smoke",
+};
+
+export const DEFAULT_BIKE_CUSTOMIZATION: BikeCustomization = {
+  frameColor: "frame-carbon",
+  specialPaint: "none",
+  wheels: "wheels-classic-black",
+  barTape: "tape-black",
+};
+
+export const DEFAULT_CUSTOMIZATION: Customization = {
+  rider: DEFAULT_RIDER_CUSTOMIZATION,
+  bike: DEFAULT_BIKE_CUSTOMIZATION,
 };
 
 export function getJerseyStyle(id: string): JerseyStyle {
@@ -168,6 +266,21 @@ export function getJerseyStyle(id: string): JerseyStyle {
 
 export function getColorOption(options: readonly ColorOption[], id: string): ColorOption {
   return options.find((option) => option.id === id) ?? options[0]!;
+}
+
+export function getBikeFrameAppearance(customization: BikeCustomization): BikeFrameAppearance {
+  if (customization.specialPaint !== "none") {
+    const special = SPECIAL_FRAME_PAINTS.find((paint) => paint.id === customization.specialPaint);
+    if (special) return special;
+  }
+  return {
+    baseColor: getColorOption(FRAME_COLORS, customization.frameColor).color,
+    accentColors: [],
+  };
+}
+
+export function getWheelTirePreset(id: string): WheelTirePreset {
+  return WHEEL_TIRE_PRESETS.find((preset) => preset.id === id) ?? WHEEL_TIRE_PRESETS[0]!;
 }
 
 export function isRiderCustomization(value: unknown): value is RiderCustomization {
@@ -185,26 +298,82 @@ export function isRiderCustomization(value: unknown): value is RiderCustomizatio
   );
 }
 
-export function loadRiderCustomization(): RiderCustomization {
+export function isBikeCustomization(value: unknown): value is BikeCustomization {
+  if (!value || typeof value !== "object") return false;
+  const customization = value as Record<string, unknown>;
+  return (
+    typeof customization.frameColor === "string" &&
+    FRAME_COLORS.some((option) => option.id === customization.frameColor) &&
+    typeof customization.specialPaint === "string" &&
+    (customization.specialPaint === "none" ||
+      SPECIAL_FRAME_PAINTS.some((option) => option.id === customization.specialPaint)) &&
+    typeof customization.wheels === "string" &&
+    WHEEL_TIRE_PRESETS.some((option) => option.id === customization.wheels) &&
+    typeof customization.barTape === "string" &&
+    BAR_TAPE_COLORS.some((option) => option.id === customization.barTape)
+  );
+}
+
+export function isCustomization(value: unknown): value is Customization {
+  if (!value || typeof value !== "object") return false;
+  const customization = value as Record<string, unknown>;
+  return isRiderCustomization(customization.rider) && isBikeCustomization(customization.bike);
+}
+
+function parseSavedCustomization(stored: string): Customization | null {
+  try {
+    const parsed: unknown = JSON.parse(stored);
+    if (isCustomization(parsed)) return parsed;
+    console.warn("Saved customization is invalid; using the default kit.");
+  } catch (error) {
+    console.warn("Saved customization could not be parsed; using the default kit.", error);
+  }
+  return null;
+}
+
+export function loadCustomization(): Customization {
   let stored: string | null;
   try {
     stored = window.localStorage.getItem(CUSTOMIZATION_STORAGE_KEY);
   } catch (error) {
-    console.error("Could not load rider customization from local storage.", error);
-    return { ...DEFAULT_RIDER_CUSTOMIZATION };
+    console.error("Could not load customization from local storage.", error);
+    return {
+      rider: { ...DEFAULT_RIDER_CUSTOMIZATION },
+      bike: { ...DEFAULT_BIKE_CUSTOMIZATION },
+    };
   }
-  if (stored === null) return { ...DEFAULT_RIDER_CUSTOMIZATION };
+  if (stored !== null) {
+    const customization = parseSavedCustomization(stored);
+    if (customization) return customization;
+  }
 
+  let legacyStored: string | null;
   try {
-    const parsed: unknown = JSON.parse(stored);
-    if (isRiderCustomization(parsed)) return parsed;
-    console.warn("Saved rider customization is invalid; using the default kit.");
+    legacyStored = window.localStorage.getItem(LEGACY_RIDER_CUSTOMIZATION_STORAGE_KEY);
   } catch (error) {
-    console.warn("Saved rider customization could not be parsed; using the default kit.", error);
+    console.error("Could not load legacy rider customization from local storage.", error);
+    legacyStored = null;
   }
-  return { ...DEFAULT_RIDER_CUSTOMIZATION };
+  if (legacyStored !== null) {
+    try {
+      const legacyRider: unknown = JSON.parse(legacyStored);
+      if (isRiderCustomization(legacyRider)) {
+        return {
+          rider: legacyRider,
+          bike: { ...DEFAULT_BIKE_CUSTOMIZATION },
+        };
+      }
+      console.warn("Legacy rider customization is invalid; using the default kit.");
+    } catch (error) {
+      console.warn("Legacy rider customization could not be parsed; using the default kit.", error);
+    }
+  }
+  return {
+    rider: { ...DEFAULT_RIDER_CUSTOMIZATION },
+    bike: { ...DEFAULT_BIKE_CUSTOMIZATION },
+  };
 }
 
-export function saveRiderCustomization(customization: RiderCustomization): void {
+export function saveCustomization(customization: Customization): void {
   window.localStorage.setItem(CUSTOMIZATION_STORAGE_KEY, JSON.stringify(customization));
 }

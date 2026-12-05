@@ -1,13 +1,18 @@
 import type { Body } from "matter-js";
 import {
+  BAR_TAPE_COLORS,
   DEFAULT_RIDER_CUSTOMIZATION,
+  DEFAULT_BIKE_CUSTOMIZATION,
   GLASSES_COLORS,
   HELMET_COLORS,
   PANTS_COLORS,
   getColorOption,
+  getBikeFrameAppearance,
+  getWheelTirePreset,
   getJerseyStyle,
+  type BikeCustomization,
+  type Customization,
   type JerseyStyle,
-  type RiderCustomization,
 } from "../config/customizationConfig";
 import { getTheme } from "../config/themeConfig";
 import { getWeather, mixHexColors } from "../config/weatherConfig";
@@ -18,6 +23,41 @@ const RUNNER_VISUAL_SCALE = 0.9;
 const RIDER_SKIN = "#e4d3a1";
 
 type RiderPreviewMode = "bike" | "running";
+
+interface FrameTube {
+  start: { x: number; y: number };
+  end: { x: number; y: number };
+}
+
+function drawFrameAccentBands(
+  ctx: CanvasRenderingContext2D,
+  tubes: readonly FrameTube[],
+  colors: readonly string[],
+): void {
+  if (colors.length === 0) return;
+  ctx.save();
+  ctx.lineWidth = 2;
+  ctx.lineCap = "butt";
+  for (const tube of tubes) {
+    const dx = tube.end.x - tube.start.x;
+    const dy = tube.end.y - tube.start.y;
+    const length = Math.hypot(dx, dy);
+    if (length === 0) continue;
+    const acrossX = (-dy / length) * 2.8;
+    const acrossY = (dx / length) * 2.8;
+    colors.forEach((color, index) => {
+      const progress = (index + 1) / (colors.length + 1);
+      const centerX = tube.start.x + dx * progress;
+      const centerY = tube.start.y + dy * progress;
+      ctx.strokeStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(centerX - acrossX, centerY - acrossY);
+      ctx.lineTo(centerX + acrossX, centerY + acrossY);
+      ctx.stroke();
+    });
+  }
+  ctx.restore();
+}
 
 function drawJerseySegment(
   ctx: CanvasRenderingContext2D,
@@ -109,7 +149,10 @@ export class Renderer {
   private dpr = 1;
   private width = 0;
   private height = 0;
-  private customization: RiderCustomization = { ...DEFAULT_RIDER_CUSTOMIZATION };
+  private customization: Customization = {
+    rider: { ...DEFAULT_RIDER_CUSTOMIZATION },
+    bike: { ...DEFAULT_BIKE_CUSTOMIZATION },
+  };
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const context = canvas.getContext("2d", { alpha: false });
@@ -142,13 +185,16 @@ export class Renderer {
     this.drawGrain();
   }
 
-  setCustomization(customization: RiderCustomization): void {
-    this.customization = { ...customization };
+  setCustomization(customization: Customization): void {
+    this.customization = {
+      rider: { ...customization.rider },
+      bike: { ...customization.bike },
+    };
   }
 
   renderCustomizationPreview(
     canvas: HTMLCanvasElement,
-    customization: RiderCustomization,
+    customization: Customization,
     mode: RiderPreviewMode,
   ): void {
     const ctx = canvas.getContext("2d");
@@ -169,60 +215,33 @@ export class Renderer {
     ctx.fillStyle = "rgba(35, 53, 43, 0.12)";
     ctx.fillRect(0, height * 0.78, width, height * 0.22);
 
-    const jersey = getJerseyStyle(customization.jersey);
-    const pants = getColorOption(PANTS_COLORS, customization.pants).color;
-    const helmet = getColorOption(HELMET_COLORS, customization.helmet).color;
-    const glasses = getColorOption(GLASSES_COLORS, customization.glasses).color;
     ctx.save();
     ctx.translate(width * 0.5, height * 0.78);
     if (mode === "bike") {
-      this.drawPreviewBike(ctx, jersey, pants, helmet, glasses);
+      this.drawPreviewBike(ctx, customization);
     } else {
-      this.drawPreviewRunner(ctx, jersey, pants, helmet, glasses);
+      this.drawPreviewRunner(ctx, customization);
     }
     ctx.restore();
   }
 
   private drawPreviewBike(
     ctx: CanvasRenderingContext2D,
-    jersey: JerseyStyle,
-    pants: string,
-    helmet: string,
-    glasses: string,
+    customization: Customization,
   ): void {
-    ctx.strokeStyle = "#253731";
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.arc(-92, -4, 33, 0, TWO_PI);
-    ctx.arc(92, -4, 33, 0, TWO_PI);
-    ctx.stroke();
-    ctx.strokeStyle = "#d4d0b1";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(-92, -4, 27, 0, TWO_PI);
-    ctx.arc(92, -4, 27, 0, TWO_PI);
-    ctx.stroke();
-
     const rear = { x: -92, y: -4 };
     const front = { x: 92, y: -4 };
     const crank = { x: 0, y: -4 };
     const seat = { x: -31, y: -50 };
     const handle = { x: 48, y: -57 };
-    ctx.strokeStyle = "#e3d39e";
-    ctx.lineWidth = 6;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.moveTo(rear.x, rear.y);
-    ctx.lineTo(seat.x, seat.y);
-    ctx.lineTo(crank.x, crank.y);
-    ctx.lineTo(rear.x, rear.y);
-    ctx.moveTo(seat.x, seat.y);
-    ctx.lineTo(handle.x, handle.y);
-    ctx.lineTo(crank.x, crank.y);
-    ctx.moveTo(handle.x, handle.y);
-    ctx.lineTo(front.x, front.y);
-    ctx.stroke();
+    this.drawWheelAt(rear.x, rear.y, 0, customization.bike, ctx, 33);
+    this.drawWheelAt(front.x, front.y, 0, customization.bike, ctx, 33);
+    this.drawBikeFrame(rear, front, crank, seat, handle, 0, ctx, customization.bike);
 
+    const jersey = getJerseyStyle(customization.rider.jersey);
+    const pants = getColorOption(PANTS_COLORS, customization.rider.pants).color;
+    const helmet = getColorOption(HELMET_COLORS, customization.rider.helmet).color;
+    const glasses = getColorOption(GLASSES_COLORS, customization.rider.glasses).color;
     const hip = { x: -28, y: -52 };
     const shoulder = { x: 26, y: -110 };
     drawJerseySegment(ctx, shoulder, hip, jersey, 20);
@@ -250,31 +269,21 @@ export class Renderer {
 
   private drawPreviewRunner(
     ctx: CanvasRenderingContext2D,
-    jersey: JerseyStyle,
-    pants: string,
-    helmet: string,
-    glasses: string,
+    customization: Customization,
   ): void {
-    ctx.strokeStyle = "#253731";
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.arc(27, -81, 24, 0, TWO_PI);
-    ctx.arc(129, -81, 24, 0, TWO_PI);
-    ctx.stroke();
-    ctx.strokeStyle = "#e3d39e";
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.moveTo(27, -81);
-    ctx.lineTo(63, -118);
-    ctx.lineTo(82, -81);
-    ctx.lineTo(27, -81);
-    ctx.moveTo(63, -118);
-    ctx.lineTo(114, -118);
-    ctx.lineTo(82, -81);
-    ctx.moveTo(114, -118);
-    ctx.lineTo(129, -81);
-    ctx.stroke();
+    const rear = { x: 27, y: -81 };
+    const front = { x: 129, y: -81 };
+    const crank = { x: 82, y: -81 };
+    const seat = { x: 63, y: -118 };
+    const handle = { x: 114, y: -118 };
+    this.drawWheelAt(rear.x, rear.y, 0, customization.bike, ctx, 24);
+    this.drawWheelAt(front.x, front.y, 0, customization.bike, ctx, 24);
+    this.drawBikeFrame(rear, front, crank, seat, handle, 0, ctx, customization.bike);
 
+    const jersey = getJerseyStyle(customization.rider.jersey);
+    const pants = getColorOption(PANTS_COLORS, customization.rider.pants).color;
+    const helmet = getColorOption(HELMET_COLORS, customization.rider.helmet).color;
+    const glasses = getColorOption(GLASSES_COLORS, customization.rider.glasses).color;
     const shoulder = { x: -45, y: -116 };
     const hip = { x: -49, y: -66 };
     drawJerseySegment(ctx, shoulder, hip, jersey, 27);
@@ -857,8 +866,9 @@ export class Renderer {
     seat: { x: number; y: number },
     head: { x: number; y: number },
     crankAngle: number,
+    ctx: CanvasRenderingContext2D = this.context,
+    bikeCustomization: BikeCustomization = this.customization.bike,
   ): void {
-    const ctx = this.context;
     const pedalOffset = 9;
     const pedalA = {
       x: crank.x + Math.cos(crankAngle) * pedalOffset,
@@ -869,10 +879,11 @@ export class Renderer {
       y: crank.y + Math.sin(crankAngle + Math.PI) * pedalOffset,
     };
 
+    const frameAppearance = getBikeFrameAppearance(bikeCustomization);
     ctx.save();
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
-    ctx.strokeStyle = "#e3d39e";
+    ctx.strokeStyle = frameAppearance.baseColor;
     ctx.lineWidth = 5;
     ctx.beginPath();
     ctx.moveTo(rear.x, rear.y);
@@ -885,6 +896,23 @@ export class Renderer {
     ctx.moveTo(head.x, head.y);
     ctx.lineTo(front.x, front.y);
     ctx.stroke();
+    const frameTubes: FrameTube[] = [
+      { start: rear, end: seat },
+      { start: seat, end: crank },
+      { start: crank, end: rear },
+      { start: seat, end: head },
+      { start: head, end: crank },
+      { start: head, end: front },
+    ];
+    if (frameAppearance.forkColor) {
+      ctx.strokeStyle = frameAppearance.forkColor;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(head.x, head.y);
+      ctx.lineTo(front.x, front.y);
+      ctx.stroke();
+    }
+    drawFrameAccentBands(ctx, frameTubes, frameAppearance.accentColors);
     ctx.strokeStyle = "#263832";
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -894,7 +922,7 @@ export class Renderer {
     ctx.fillStyle = "#263832";
     ctx.fillRect(pedalA.x - 4, pedalA.y - 2, 8, 4);
     ctx.fillRect(pedalB.x - 4, pedalB.y - 2, 8, 4);
-    ctx.strokeStyle = "#bd7450";
+    ctx.strokeStyle = getColorOption(BAR_TAPE_COLORS, bikeCustomization.barTape).color;
     ctx.lineWidth = 8;
     ctx.beginPath();
     ctx.moveTo(head.x - 3, head.y - 1);
@@ -913,33 +941,40 @@ export class Renderer {
     this.drawWheelAt(wheel.position.x, wheel.position.y, wheel.angle);
   }
 
-  private drawWheelAt(x: number, y: number, angle: number): void {
-    const ctx = this.context;
-    const radius = 19;
+  private drawWheelAt(
+    x: number,
+    y: number,
+    angle: number,
+    bikeCustomization: BikeCustomization = this.customization.bike,
+    ctx: CanvasRenderingContext2D = this.context,
+    radius = 19,
+  ): void {
+    const scale = radius / 19;
+    const wheelTires = getWheelTirePreset(bikeCustomization.wheels);
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(angle);
-    ctx.fillStyle = "#20342f";
+    ctx.fillStyle = wheelTires.tireColor;
     ctx.beginPath();
-    ctx.arc(0, 0, radius + 3, 0, TWO_PI);
+    ctx.arc(0, 0, radius + 3 * scale, 0, TWO_PI);
     ctx.fill();
-    ctx.strokeStyle = "#d4d0b1";
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = wheelTires.rimColor;
+    ctx.lineWidth = 2 * scale;
     ctx.beginPath();
-    ctx.arc(0, 0, radius - 4, 0, TWO_PI);
+    ctx.arc(0, 0, radius - 4 * scale, 0, TWO_PI);
     ctx.stroke();
     ctx.strokeStyle = "rgba(222,221,190,.64)";
-    ctx.lineWidth = 1;
+    ctx.lineWidth = scale;
     for (let spoke = 0; spoke < 8; spoke += 1) {
       const angle = spoke * Math.PI / 4;
       ctx.beginPath();
-      ctx.moveTo(Math.cos(angle) * 4, Math.sin(angle) * 4);
-      ctx.lineTo(Math.cos(angle) * (radius - 4), Math.sin(angle) * (radius - 4));
+      ctx.moveTo(Math.cos(angle) * 4 * scale, Math.sin(angle) * 4 * scale);
+      ctx.lineTo(Math.cos(angle) * (radius - 4 * scale), Math.sin(angle) * (radius - 4 * scale));
       ctx.stroke();
     }
     ctx.fillStyle = "#e4d59e";
     ctx.beginPath();
-    ctx.arc(0, 0, 4, 0, TWO_PI);
+    ctx.arc(0, 0, 4 * scale, 0, TWO_PI);
     ctx.fill();
     ctx.restore();
   }
@@ -955,10 +990,10 @@ export class Renderer {
     weightShift: number,
   ): void {
     const ctx = this.context;
-    const jersey = getJerseyStyle(this.customization.jersey);
-    const shorts = getColorOption(PANTS_COLORS, this.customization.pants).color;
-    const helmetColor = getColorOption(HELMET_COLORS, this.customization.helmet).color;
-    const glasses = getColorOption(GLASSES_COLORS, this.customization.glasses).color;
+    const jersey = getJerseyStyle(this.customization.rider.jersey);
+    const shorts = getColorOption(PANTS_COLORS, this.customization.rider.pants).color;
+    const helmetColor = getColorOption(HELMET_COLORS, this.customization.rider.helmet).color;
+    const glasses = getColorOption(GLASSES_COLORS, this.customization.rider.glasses).color;
     const speedLean = Math.max(-1, Math.min(1, chassis.velocity.x / 9)) * 3;
     const bodyShift = Math.max(-1, Math.min(1, weightShift)) * 9;
     const hip = {
@@ -1031,8 +1066,8 @@ export class Renderer {
 
   private drawRunner(runner: Body, phase: number, strideAmount: number, bounce: number): void {
     const ctx = this.context;
-    const jersey = getJerseyStyle(this.customization.jersey);
-    const shorts = getColorOption(PANTS_COLORS, this.customization.pants).color;
+    const jersey = getJerseyStyle(this.customization.rider.jersey);
+    const shorts = getColorOption(PANTS_COLORS, this.customization.rider.pants).color;
     const y = -bounce;
     const stride = Math.sin(phase) * 10 * strideAmount;
 
@@ -1091,9 +1126,9 @@ export class Renderer {
 
   private drawRunnerCarryPose(runner: Body, bounce: number): void {
     const ctx = this.context;
-    const jersey = getJerseyStyle(this.customization.jersey);
-    const helmetColor = getColorOption(HELMET_COLORS, this.customization.helmet).color;
-    const glasses = getColorOption(GLASSES_COLORS, this.customization.glasses).color;
+    const jersey = getJerseyStyle(this.customization.rider.jersey);
+    const helmetColor = getColorOption(HELMET_COLORS, this.customization.rider.helmet).color;
+    const glasses = getColorOption(GLASSES_COLORS, this.customization.rider.glasses).color;
     const y = -bounce;
     const head = { x: 4, y: y - 78 };
 

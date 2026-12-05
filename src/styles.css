@@ -483,6 +483,35 @@ kbd {
   line-height: 0.9;
 }
 
+.customization-tabs {
+  display: flex;
+  gap: 5px;
+  margin-bottom: 15px;
+  border-bottom: 1px solid rgba(239, 233, 213, 0.17);
+}
+
+.customization-tabs button {
+  min-width: 90px;
+  padding: 10px 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: rgba(239, 233, 213, 0.54);
+  cursor: pointer;
+  font: 600 8px var(--mono);
+  letter-spacing: 0.11em;
+}
+
+.customization-tabs button[aria-selected="true"] {
+  border-bottom-color: #e88758;
+  color: #fff3d4;
+}
+
+.customization-tabs button:focus-visible {
+  outline: 1px solid #e88758;
+  outline-offset: -2px;
+}
+
 .customization-close {
   width: 36px;
   height: 36px;
@@ -513,6 +542,17 @@ kbd {
   max-height: calc(100vh - 175px);
   overflow-y: auto;
   padding-right: 8px;
+}
+
+.customization-tab-panel {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 13px 18px;
+}
+
+.customization-tab-panel[hidden] {
+  display: none;
 }
 
 .customization-group h3 {
@@ -1060,6 +1100,10 @@ h2 em {
     overflow: visible;
   }
 
+  .customization-tab-panel {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .customization-preview {
     order: -1;
     display: grid;
@@ -1176,6 +1220,11 @@ h2 em {
   }
 
   .customization-controls {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .customization-tab-panel {
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
   }

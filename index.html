@@ -95,7 +95,7 @@
             </select>
           </div>
           <button id="customize-rider-button" class="customize-rider-button" type="button">
-            CUSTOMIZE RIDER <span aria-hidden="true">↗</span>
+            CUSTOMIZE <span aria-hidden="true">↗</span>
           </button>
           <div id="course-list" class="course-grid" aria-label="Available courses"></div>
           <p class="micro-copy">PERSONAL RECORDS ARE SAVED SEPARATELY FOR EACH COURSE AND WEATHER</p>
@@ -119,34 +119,73 @@
           <header class="customization-header">
             <div>
               <div class="eyebrow"><span class="eyebrow-line"></span> YOUR RACE KIT</div>
-              <h2 id="customization-title">CUSTOMIZE<br /><em>RIDER.</em></h2>
+              <h2 id="customization-title">CUSTOMIZE<br /><em>KIT.</em></h2>
             </div>
             <button id="customization-close" class="customization-close" type="button" aria-label="Discard changes and return">
               ×
             </button>
           </header>
+          <div class="customization-tabs" role="tablist" aria-label="Customization category">
+            <button
+              id="rider-customization-tab"
+              type="button"
+              role="tab"
+              aria-selected="true"
+              aria-controls="rider-customization-panel"
+              data-customization-tab="rider"
+            >RIDER</button>
+            <button
+              id="bike-customization-tab"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              aria-controls="bike-customization-panel"
+              data-customization-tab="bike"
+              tabindex="-1"
+            >BIKE</button>
+          </div>
           <div class="customization-layout">
             <div class="customization-controls">
-              <section class="customization-group" aria-labelledby="jersey-basic-label">
-                <h3 id="jersey-basic-label">JERSEY · BASIC COLORS</h3>
-                <div id="basic-jersey-options" class="swatch-grid"></div>
-              </section>
-              <section class="customization-group" aria-labelledby="jersey-special-label">
-                <h3 id="jersey-special-label">CHAMPION JERSEYS</h3>
-                <div id="special-jersey-options" class="swatch-grid"></div>
-              </section>
-              <section class="customization-group" aria-labelledby="pants-label">
-                <h3 id="pants-label">BIB SHORTS</h3>
-                <div id="pants-options" class="swatch-grid"></div>
-              </section>
-              <section class="customization-group" aria-labelledby="helmet-label">
-                <h3 id="helmet-label">HELMET</h3>
-                <div id="helmet-options" class="swatch-grid"></div>
-              </section>
-              <section class="customization-group" aria-labelledby="glasses-label">
-                <h3 id="glasses-label">GLASSES</h3>
-                <div id="glasses-options" class="swatch-grid"></div>
-              </section>
+              <div id="rider-customization-panel" class="customization-tab-panel" role="tabpanel" aria-labelledby="rider-customization-tab">
+                <section class="customization-group" aria-labelledby="jersey-basic-label">
+                  <h3 id="jersey-basic-label">JERSEY · BASIC COLORS</h3>
+                  <div id="basic-jersey-options" class="swatch-grid"></div>
+                </section>
+                <section class="customization-group" aria-labelledby="jersey-special-label">
+                  <h3 id="jersey-special-label">CHAMPION JERSEYS</h3>
+                  <div id="special-jersey-options" class="swatch-grid"></div>
+                </section>
+                <section class="customization-group" aria-labelledby="pants-label">
+                  <h3 id="pants-label">BIB SHORTS</h3>
+                  <div id="pants-options" class="swatch-grid"></div>
+                </section>
+                <section class="customization-group" aria-labelledby="helmet-label">
+                  <h3 id="helmet-label">HELMET</h3>
+                  <div id="helmet-options" class="swatch-grid"></div>
+                </section>
+                <section class="customization-group" aria-labelledby="glasses-label">
+                  <h3 id="glasses-label">GLASSES</h3>
+                  <div id="glasses-options" class="swatch-grid"></div>
+                </section>
+              </div>
+              <div id="bike-customization-panel" class="customization-tab-panel" role="tabpanel" aria-labelledby="bike-customization-tab" hidden>
+                <section class="customization-group" aria-labelledby="frame-color-label">
+                  <h3 id="frame-color-label">FRAME COLOR</h3>
+                  <div id="frame-color-options" class="swatch-grid"></div>
+                </section>
+                <section class="customization-group" aria-labelledby="special-frame-label">
+                  <h3 id="special-frame-label">SPECIAL FRAME PAINT</h3>
+                  <div id="special-frame-options" class="swatch-grid"></div>
+                </section>
+                <section class="customization-group" aria-labelledby="wheel-tire-label">
+                  <h3 id="wheel-tire-label">WHEELS &amp; TIRE SIDEWALLS</h3>
+                  <div id="wheel-tire-options" class="swatch-grid"></div>
+                </section>
+                <section class="customization-group" aria-labelledby="bar-tape-label">
+                  <h3 id="bar-tape-label">HANDLEBAR TAPE / SADDLE</h3>
+                  <div id="bar-tape-options" class="swatch-grid"></div>
+                </section>
+              </div>
               <p id="customization-status" class="customization-status" aria-live="polite"></p>
             </div>
             <aside class="customization-preview">
@@ -154,13 +193,13 @@
                 <span>LIVE PREVIEW</span>
                 <div class="preview-mode-switch" role="group" aria-label="Rider preview mode">
                   <button type="button" data-preview-mode="bike" aria-pressed="true">ON BIKE</button>
-                  <button type="button" data-preview-mode="running" aria-pressed="false">RUNNING</button>
+                  <button type="button" data-preview-mode="running" aria-pressed="false">CARRYING BIKE</button>
                 </div>
               </div>
               <canvas id="customization-preview-canvas" width="520" height="420" aria-label="Live preview of customized cyclist"></canvas>
               <p>Changes apply to your rider when you save.</p>
               <div class="customization-actions">
-                <button id="randomize-customization" class="text-button" type="button">RANDOMIZE KIT</button>
+                <button id="randomize-customization" class="text-button" type="button">RANDOMIZE RIDER KIT</button>
                 <button id="save-customization" class="primary-button" type="button">
                   <span>SAVE &amp; BACK</span><span class="button-arrow">↗</span>
                 </button>
