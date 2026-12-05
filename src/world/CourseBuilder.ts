@@ -138,7 +138,14 @@ export class CourseBuilder {
     let currentY = startY;
     for (const segment of chunk.segments) {
       const result = this.buildSegment(currentX, currentY, segment);
-      this.setZoneBiome(result.segments, chunk.theme, chunk.weather, chunk.biomeName, chunk.biomeIndex);
+      this.setZoneBiome(
+        result.segments,
+        chunk.theme,
+        chunk.weather,
+        chunk.biomeName,
+        chunk.biomeIndex,
+        chunk.biomeId,
+      );
       this.zones.push(...result.segments);
       this.obstacles.push(...result.obstacles);
       for (const zone of result.segments) this.buildTerrainZone(engine, zone);
@@ -293,12 +300,14 @@ export class CourseBuilder {
     weatherId: WeatherId,
     biomeName?: string,
     sectorIndex?: number,
+    biomeId?: string,
   ): void {
     for (const zone of zones) {
       zone.themeId = themeId;
       zone.weatherId = weatherId;
       if (biomeName !== undefined) zone.biomeName = biomeName;
       if (sectorIndex !== undefined) zone.sectorIndex = sectorIndex;
+      if (biomeId !== undefined) zone.biomeId = biomeId;
     }
   }
 

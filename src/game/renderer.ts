@@ -913,7 +913,7 @@ export class Renderer {
     ctx.fillStyle = "#fff0d3";
     ctx.textAlign = "center";
     ctx.font = "700 10px 'DM Mono', monospace";
-    ctx.fillText(`BIOME ${String(sector + 1).padStart(2, "0")} · ${biome}`, x, y - 131, 250);
+    ctx.fillText(`${sector.toFixed(1)} KM · ${biome}`, x, y - 131, 250);
     ctx.font = "600 9px 'DM Mono', monospace";
     ctx.fillText(`${weatherIcon} ${weatherName.toUpperCase()} · TIME BONUS`, x, y - 115, 250);
     ctx.textAlign = "start";

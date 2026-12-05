@@ -30,6 +30,7 @@ export interface CourseBlueprint {
 }
 
 export interface EndlessChunk {
+  biomeId: string;
   biomeIndex: number;
   biomeName: string;
   theme: RaceThemeId;

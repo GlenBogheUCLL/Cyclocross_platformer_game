@@ -24,7 +24,7 @@ import { Bike } from "../entities/Bike";
 import { Rider } from "../entities/Rider";
 import { COURSES, type CourseDefinition } from "../levels";
 import { CourseBuilder } from "../world/CourseBuilder";
-import { EndlessGenerator } from "../world/EndlessGenerator";
+import { BIOME_LENGTH_METERS, EndlessGenerator } from "../world/EndlessGenerator";
 import { InputController } from "./input";
 import { Renderer } from "./renderer";
 import type { Checkpoint, GameSnapshot, RacePhase, RaceThemeId, WeatherId, WeatherSelection } from "./types";
@@ -78,7 +78,9 @@ export class Game {
   private readonly courses: readonly CourseDefinition[];
   private selectedCourse: CourseDefinition;
   private weatherSelection: WeatherSelection = "DYNAMIC";
+  private activeTheme: RaceThemeId;
   private activeWeather: WeatherId;
+  private activeEndlessBiomeIndex = 0;
   private course: CourseBuilder;
   private rider = new Rider();
   private physics: Bike;
@@ -182,6 +184,7 @@ export class Game {
     if (courses.length === 0) throw new Error("At least one course must be registered.");
     this.courses = courses;
     this.selectedCourse = courses[0]!;
+    this.activeTheme = this.selectedCourse.theme;
     this.activeWeather = this.resolveWeather(this.selectedCourse);
     this.course = new CourseBuilder(this.selectedCourse.blueprint, this.activeWeather);
     this.physics = new Bike(this.course, this.rider);
@@ -272,9 +275,6 @@ export class Game {
     const zone = this.course.zoneAt(playerX);
     const surface = this.course.surfaceAt(playerX);
     const slope = this.course.slopeAt(playerX);
-    if (this.endlessMode && zone.weatherId) {
-      this.activeWeather = zone.weatherId;
-    }
 
     if (surface.id === "stairs" && this.physics.riderMode === "riding") {
       this.showToastOnce("stairs-dismount", "STAIRS AHEAD · DISMOUNT WITH E");
@@ -328,6 +328,7 @@ export class Game {
     if (this.phase !== "racing") return;
     this.collectTokens();
     this.updateCheckpoint();
+    this.updateEndlessActiveBiome();
     this.checkLanding();
     if (this.phase !== "racing") return;
     if (this.endlessMode) {
@@ -427,10 +428,6 @@ export class Game {
         18,
       );
       this.broomTimeRemaining += bonus;
-      const weather = getWeather(next.weatherId ?? this.activeWeather);
-      this.showToast(
-        `BIOME ${this.endlessSectorsCleared + 1} · ${next.biomeName ?? next.label} ${weather.icon} · +${bonus}s`,
-      );
       return;
     }
     this.showToast(`CHECKPOINT ${String(next.id).padStart(2, "0")} · ${next.label}`);
@@ -528,8 +525,8 @@ export class Game {
       score: this.score,
       combo: this.combo,
       surface,
-      theme: zone.themeId ?? this.course.theme,
-      weather: zone.weatherId ?? this.activeWeather,
+      theme: this.endlessMode ? this.activeTheme : (zone.themeId ?? this.course.theme),
+      weather: this.endlessMode ? this.activeWeather : (zone.weatherId ?? this.activeWeather),
       zones: this.course.zones,
       obstacles: this.course.obstacles,
       collectibles: this.course.collectibles,
@@ -564,10 +561,13 @@ export class Game {
       !this.endlessMode ||
       !["countdown", "racing", "paused"].includes(this.phase);
     if (this.endlessMode) {
+      const biomeLabel = this.endlessGenerator
+        ? this.endlessGenerator.getBiomeForIndex(this.activeEndlessBiomeIndex).name
+        : (zone.biomeName ?? "CROSS TOUR");
       this.ui.endlessDistance.textContent = `${this.getEndlessDistanceKm().toFixed(2)} km`;
       this.ui.endlessBroom.textContent = `BROOM ${this.broomTimeRemaining.toFixed(1)}s`;
       this.ui.endlessHud.classList.toggle("endless-broom-low", this.broomTimeRemaining <= 8);
-      this.ui.courseLabel.textContent = `ENDLESS · ${zone.biomeName ?? "CROSS TOUR"}`;
+      this.ui.courseLabel.textContent = `ENDLESS · ${biomeLabel}`;
     }
     this.ui.speed.textContent = String(kmh).padStart(2, "0");
     this.ui.speedFill.style.width =
@@ -603,7 +603,7 @@ export class Game {
     this.ui.staminaCard.classList.toggle("stamina-bogged", bogged);
     this.ui.state.textContent = this.physics.riderMode === "riding" ? "ON BIKE" : "CARRYING BIKE";
     this.ui.surface.textContent = surface.label;
-    const weather = getWeather(zone.weatherId ?? this.activeWeather);
+    const weather = getWeather(this.endlessMode ? this.activeWeather : (zone.weatherId ?? this.activeWeather));
     this.ui.weatherValue.textContent = `${weather.icon} ${weather.name.toUpperCase()}`;
     this.ui.weatherValue.setAttribute(
       "aria-label",
@@ -1064,6 +1064,7 @@ export class Game {
     this.endlessMode = false;
     this.endlessGenerator = null;
     this.selectedCourse = course;
+    this.activeTheme = course.theme;
     this.activeWeather = this.resolveWeather(course);
     this.rider = new Rider();
     this.course = new CourseBuilder(course.blueprint, this.activeWeather);
@@ -1078,6 +1079,8 @@ export class Game {
     const start = generator.createStartingChunk();
     this.endlessMode = true;
     this.endlessGenerator = generator;
+    this.activeEndlessBiomeIndex = 0;
+    this.activeTheme = start.theme;
     this.activeWeather = start.weather;
     this.rider = new Rider();
     this.course = new CourseBuilder(
@@ -1112,6 +1115,7 @@ export class Game {
   private returnToMenu(): void {
     this.endlessMode = false;
     this.endlessGenerator = null;
+    this.activeTheme = this.selectedCourse.theme;
     this.activeWeather = this.resolveWeather(this.selectedCourse);
     this.rider = new Rider();
     this.course = new CourseBuilder(this.selectedCourse.blueprint, this.activeWeather);
@@ -1130,11 +1134,32 @@ export class Game {
 
   private updateCourseLabel(): void {
     if (this.endlessMode) {
-      const zone = this.course.zoneAt(this.physics.riderX);
-      this.ui.courseLabel.textContent = `ENDLESS · ${zone.biomeName ?? "CROSS TOUR"}`;
+      const biomeLabel = this.endlessGenerator
+        ? this.endlessGenerator.getBiomeForIndex(this.activeEndlessBiomeIndex).name
+        : (this.course.zoneAt(this.physics.riderX).biomeName ?? "CROSS TOUR");
+      this.ui.courseLabel.textContent = `ENDLESS · ${biomeLabel}`;
       return;
     }
     this.ui.courseLabel.textContent = `${THEME_LABELS[this.selectedCourse.theme]} · ${this.selectedCourse.name.toUpperCase()}`;
+  }
+
+  private updateEndlessActiveBiome(): void {
+    if (!this.endlessMode || !this.endlessGenerator) return;
+    const active = this.endlessGenerator.getActiveBiome(this.physics.riderX);
+    if (active.biomeIndex <= this.activeEndlessBiomeIndex) return;
+
+    this.activeEndlessBiomeIndex = active.biomeIndex;
+    this.activeTheme = active.biome.theme;
+    this.activeWeather = active.biome.weather;
+    const weather = getWeather(active.biome.weather);
+    const kmMark = ((active.biomeIndex * BIOME_LENGTH_METERS) / 1000).toFixed(1);
+    const bonus = clamp(18 - (active.biomeIndex - 1), 14, 18);
+    this.showToast(
+      `${kmMark} KM — ${active.biome.name} (${weather.name.toUpperCase()}) · +${bonus}s`,
+      3400,
+    );
+    this.updateCourseLabel();
+    this.updateHud();
   }
 
   private resolveWeather(course: CourseDefinition): WeatherId {
@@ -1230,21 +1255,21 @@ export class Game {
     this.canvas.classList.toggle("game-active", this.phase === "racing" || this.phase === "countdown");
   }
 
-  private showToast(message: string): void {
+  private showToast(message: string, durationMs = 2400): void {
     this.toastSequence += 1;
     const sequence = this.toastSequence;
     this.ui.toast.textContent = message;
     this.ui.toast.classList.toggle("visible", Boolean(message));
-    this.toastTimer = 2.4;
+    this.toastTimer = message ? durationMs / 1000 : 0;
     if (!message) return;
     window.setTimeout(() => {
       if (sequence !== this.toastSequence) return;
       this.ui.toast.classList.remove("visible");
-    }, 2400);
+    }, durationMs);
   }
 
   private showToastOnce(key: string, message: string): void {
-    if (this.ui.toast.dataset.once === key) return;
+    if (this.ui.toast.dataset.once === key || this.toastTimer > 2.4) return;
     this.ui.toast.dataset.once = key;
     this.showToast(message);
   }

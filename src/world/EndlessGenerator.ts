@@ -6,19 +6,22 @@ import type { CourseBuilder } from "./CourseBuilder";
 import type { CourseBlueprintSegment, EndlessChunk } from "./blueprint";
 
 export const BIOME_LENGTH_METERS = 1000;
-const BIOME_LENGTH_PIXELS = BIOME_LENGTH_METERS * PHYSICS_CONFIG.world.pixelsPerMeter;
+const PIXELS_PER_METER = PHYSICS_CONFIG.world.pixelsPerMeter;
+const BIOME_LENGTH_PIXELS = BIOME_LENGTH_METERS * PIXELS_PER_METER;
 const LOOK_AHEAD_PIXELS = 2500;
 const CLEANUP_BEHIND_PIXELS = 1500;
 const OPENING_RUNWAY_LENGTH = 750;
 const START_RIDER_X = 150;
 const ELEVATION_SAFETY_LIMIT = -150;
-const MIN_FIRM_APPROACH_LENGTH = 220;
-const MIN_PIT_LENGTH = 260;
-const MAX_PIT_LENGTH = 480;
+const MIN_FIRM_APPROACH_LENGTH = 250;
+const MIN_PIT_APPROACH_LENGTH = 350;
+const MAX_PIT_APPROACH_LENGTH = 550;
+const MIN_PIT_LENGTH = 700;
+const MAX_PIT_LENGTH = 1350;
 
 type EndlessPropKind = "mud" | "sand" | "planks" | "stairs" | "flyover" | "rollers" | "straight";
 
-interface BiomePreset {
+export interface BiomePreset {
   id: string;
   name: string;
   theme: RaceThemeId;
@@ -79,27 +82,65 @@ function randomInt(min: number, max: number): number {
 }
 
 export class EndlessGenerator {
-  private currentBiomeIndex = 0;
-  private currentBiome: BiomePreset = this.pickBiome(null);
-  private nextBoundaryX = START_RIDER_X + BIOME_LENGTH_PIXELS;
+  private readonly biomesByIndex = new Map<number, BiomePreset>();
+  private lastGeneratedBiomeIndex = 0;
   private relativeY = 0;
   private chunkCounter = 0;
   private lastPropKind: EndlessPropKind | null = null;
 
-  createStartingChunk(): EndlessChunk {
+  constructor() {
+    this.getBiomeForIndex(0);
+  }
+
+  biomeIndexForX(x: number): number {
+    const distanceMeters = Math.max(0, (x - START_RIDER_X) / PIXELS_PER_METER);
+    return Math.floor(distanceMeters / BIOME_LENGTH_METERS);
+  }
+
+  getBiomeForIndex(biomeIndex: number): BiomePreset {
+    const existing = this.biomesByIndex.get(biomeIndex);
+    if (existing) return existing;
+
+    // Ensure every index up to biomeIndex is populated so consecutive biomes never repeat.
+    for (let index = 0; index <= biomeIndex; index += 1) {
+      if (!this.biomesByIndex.has(index)) {
+        const previousId = index > 0 ? this.biomesByIndex.get(index - 1)!.id : null;
+        this.biomesByIndex.set(index, this.pickBiome(previousId));
+      }
+    }
+    return this.biomesByIndex.get(biomeIndex)!;
+  }
+
+  getActiveBiome(playerX: number): {
+    biomeIndex: number;
+    biome: BiomePreset;
+    distanceMeters: number;
+  } {
+    const distanceMeters = Math.max(0, (playerX - START_RIDER_X) / PIXELS_PER_METER);
+    const biomeIndex = Math.floor(distanceMeters / BIOME_LENGTH_METERS);
     return {
-      biomeIndex: this.currentBiomeIndex,
-      biomeName: this.currentBiome.name,
-      theme: this.currentBiome.theme,
-      weather: this.currentBiome.weather,
-      ground: this.currentBiome.ground,
+      biomeIndex,
+      biome: this.getBiomeForIndex(biomeIndex),
+      distanceMeters,
+    };
+  }
+
+  createStartingChunk(): EndlessChunk {
+    const biome = this.getBiomeForIndex(0);
+    return {
+      biomeId: biome.id,
+      biomeIndex: 0,
+      biomeName: biome.name,
+      theme: biome.theme,
+      weather: biome.weather,
+      ground: biome.ground,
       segments: [
         {
           type: "flat",
           id: "endless-start-runway",
-          label: this.currentBiome.name,
+          label: biome.name,
           length: OPENING_RUNWAY_LENGTH,
-          surfaceOverride: this.currentBiome.ground,
+          surfaceOverride: biome.ground,
         },
       ],
     };
@@ -123,31 +164,31 @@ export class EndlessGenerator {
     );
   }
 
-  private createNextChunk(courseEndX: number): EndlessChunk {
-    // Switch to a new biome and spawn a 1 km checkpoint arch when reaching the boundary.
+  private createNextChunk(genX: number): EndlessChunk {
+    const genBiomeIndex = this.biomeIndexForX(genX);
+    const biome = this.getBiomeForIndex(genBiomeIndex);
+    const boundaryX = START_RIDER_X + (genBiomeIndex + 1) * BIOME_LENGTH_PIXELS;
+    const remainingToBoundary = Math.round(boundaryX - genX);
+    const idPrefix = `endless-b${genBiomeIndex}-${biome.id}-${this.chunkCounter++}`;
+
+    // Spawn a 1 km biome checkpoint banner whenever generation crosses into a new biome index.
     let boundaryCheckpoint: EndlessChunk["checkpoint"];
-    if (courseEndX >= this.nextBoundaryX - 1) {
-      this.currentBiomeIndex += 1;
-      this.currentBiome = this.pickBiome(this.currentBiome.id);
-      this.nextBoundaryX += BIOME_LENGTH_PIXELS;
+    if (genBiomeIndex > this.lastGeneratedBiomeIndex) {
+      this.lastGeneratedBiomeIndex = genBiomeIndex;
       this.lastPropKind = null;
-      const weather = getWeather(this.currentBiome.weather);
+      const weather = getWeather(biome.weather);
+      const kmMark = ((genBiomeIndex * BIOME_LENGTH_METERS) / 1000).toFixed(1);
       boundaryCheckpoint = {
-        id: this.currentBiomeIndex,
-        label: `${this.currentBiome.name} · ${weather.name.toUpperCase()}`,
+        id: genBiomeIndex,
+        label: `${kmMark} KM — ${biome.name} (${weather.name.toUpperCase()})`,
       };
     }
 
-    const biome = this.currentBiome;
-    const difficulty = this.currentBiomeIndex;
-    const remainingToBoundary = Math.round(this.nextBoundaryX - courseEndX);
-    const idPrefix = `endless-b${biome.id}-${this.chunkCounter++}`;
-
-    // After a biome arch, open with a clean lead-in flat before the first obstacle.
     if (boundaryCheckpoint) {
-      const leadInLength = Math.min(remainingToBoundary, randomInt(280, 380));
+      const leadInLength = Math.min(remainingToBoundary, randomInt(320, 440));
       return {
-        biomeIndex: this.currentBiomeIndex,
+        biomeId: biome.id,
+        biomeIndex: genBiomeIndex,
         biomeName: biome.name,
         theme: biome.theme,
         weather: biome.weather,
@@ -165,22 +206,42 @@ export class EndlessGenerator {
       };
     }
 
-    const flatLength = Math.max(MIN_FIRM_APPROACH_LENGTH, this.pickRecoveryFlatLength(difficulty));
-    const propKind = this.pickWeightedProp(biome);
-    const { segments: obstacleSegments, length: obstacleLength, deltaY } =
-      this.buildObstacle(propKind, biome, difficulty, idPrefix);
+    const difficulty = genBiomeIndex;
+    let propKind = this.pickWeightedProp(biome);
+    let flatLength = this.pickApproachFlatLength(propKind, difficulty);
+    let obstacle = this.buildObstacle(propKind, biome, difficulty, idPrefix);
 
-    const projectedRelativeY = this.relativeY + deltaY;
+    // If a long mud/sand pit overflows near the 1 km line, fit a shorter valid pit or compact prop first.
+    if (
+      (propKind === "mud" || propKind === "sand") &&
+      flatLength + obstacle.length > remainingToBoundary - 250
+    ) {
+      const minPitBudget = MIN_PIT_APPROACH_LENGTH + MIN_PIT_LENGTH + 250;
+      if (remainingToBoundary >= minPitBudget) {
+        flatLength = Math.min(
+          flatLength,
+          Math.max(MIN_PIT_APPROACH_LENGTH, remainingToBoundary - MIN_PIT_LENGTH - 250),
+        );
+        const maxFittingPit = Math.min(MAX_PIT_LENGTH, remainingToBoundary - flatLength - 250);
+        obstacle = this.buildObstacle(propKind, biome, difficulty, idPrefix, maxFittingPit);
+      } else {
+        propKind = biome.ground === "snow" || biome.id === "coastal-sand-dunes" ? "rollers" : "planks";
+        flatLength = this.pickApproachFlatLength(propKind, difficulty);
+        obstacle = this.buildObstacle(propKind, biome, difficulty, idPrefix);
+      }
+    }
+
+    const projectedRelativeY = this.relativeY + obstacle.deltaY;
     const needsSafetyDescent = projectedRelativeY < ELEVATION_SAFETY_LIMIT;
     const descentDrop = needsSafetyDescent ? Math.round(Math.abs(projectedRelativeY)) : 0;
     const descentLength = needsSafetyDescent
       ? Math.max(360, Math.round(descentDrop * 3.6))
       : 0;
-    const totalChunkLength = flatLength + obstacleLength + descentLength;
+    const totalChunkLength = flatLength + obstacle.length + descentLength;
 
-    // Close out the current 1 km biome cleanly at the boundary without splitting an obstacle across it.
+    // Close out the current 1 km biome cleanly right at the boundary.
     if (totalChunkLength > remainingToBoundary - 250) {
-      return this.createBoundaryClosingChunk(biome, remainingToBoundary, idPrefix);
+      return this.createBoundaryClosingChunk(biome, genBiomeIndex, remainingToBoundary, idPrefix);
     }
 
     this.lastPropKind = propKind;
@@ -194,7 +255,7 @@ export class EndlessGenerator {
         length: flatLength,
         surfaceOverride: biome.ground,
       },
-      ...obstacleSegments,
+      ...obstacle.segments,
     ];
 
     if (needsSafetyDescent) {
@@ -209,7 +270,8 @@ export class EndlessGenerator {
     }
 
     return {
-      biomeIndex: this.currentBiomeIndex,
+      biomeId: biome.id,
+      biomeIndex: genBiomeIndex,
       biomeName: biome.name,
       theme: biome.theme,
       weather: biome.weather,
@@ -220,6 +282,7 @@ export class EndlessGenerator {
 
   private createBoundaryClosingChunk(
     biome: BiomePreset,
+    biomeIndex: number,
     remainingLength: number,
     idPrefix: string,
   ): EndlessChunk {
@@ -270,7 +333,8 @@ export class EndlessGenerator {
     this.relativeY = 0;
     this.lastPropKind = null;
     return {
-      biomeIndex: this.currentBiomeIndex,
+      biomeId: biome.id,
+      biomeIndex,
       biomeName: biome.name,
       theme: biome.theme,
       weather: biome.weather,
@@ -279,9 +343,11 @@ export class EndlessGenerator {
     };
   }
 
-  private pickRecoveryFlatLength(difficulty: number): number {
-    // Shrink rhythm flats gradually from 330-450px toward 250-340px as biomes progress.
-    const min = Math.max(250, 330 - difficulty * 14);
+  private pickApproachFlatLength(kind: EndlessPropKind, difficulty: number): number {
+    if (kind === "mud" || kind === "sand") {
+      return randomInt(MIN_PIT_APPROACH_LENGTH, MAX_PIT_APPROACH_LENGTH);
+    }
+    const min = Math.max(MIN_FIRM_APPROACH_LENGTH, 330 - difficulty * 14);
     const max = Math.max(320, 450 - difficulty * 18);
     return randomInt(min, max);
   }
@@ -291,14 +357,18 @@ export class EndlessGenerator {
     biome: BiomePreset,
     difficulty: number,
     idPrefix: string,
+    maxPitOverride?: number,
   ): { segments: CourseBlueprintSegment[]; length: number; deltaY: number } {
-    const pitMin = Math.min(350, MIN_PIT_LENGTH + difficulty * 16);
-    const pitMax = Math.min(MAX_PIT_LENGTH, 360 + difficulty * 22);
+    const pitUpper = maxPitOverride !== undefined
+      ? Math.max(MIN_PIT_LENGTH, maxPitOverride)
+      : MAX_PIT_LENGTH;
+    const pitMin = Math.min(pitUpper, Math.min(950, MIN_PIT_LENGTH + difficulty * 45));
+    const pitMax = Math.min(pitUpper, 1020 + difficulty * 55);
 
     switch (kind) {
       case "mud": {
-        const length = randomInt(pitMin, pitMax);
-        const intensity = Math.min(0.98, randomRange(0.32, 0.84) + difficulty * 0.04);
+        const length = randomInt(pitMin, Math.max(pitMin, pitMax));
+        const intensity = Math.min(0.98, randomRange(0.35, 0.85) + difficulty * 0.04);
         return {
           segments: [{ type: "mud", id: `${idPrefix}-mud`, length, intensity }],
           length,
@@ -306,8 +376,8 @@ export class EndlessGenerator {
         };
       }
       case "sand": {
-        const length = randomInt(pitMin, pitMax);
-        const intensity = Math.min(0.98, randomRange(0.35, 0.86) + difficulty * 0.04);
+        const length = randomInt(pitMin, Math.max(pitMin, pitMax));
+        const intensity = Math.min(0.98, randomRange(0.38, 0.86) + difficulty * 0.04);
         return {
           segments: [{ type: "sand", id: `${idPrefix}-sand`, length, intensity }],
           length,
@@ -336,7 +406,6 @@ export class EndlessGenerator {
       }
       case "stairs": {
         const height = randomInt(70, Math.min(130, 105 + difficulty * 5));
-        // Keep stair grade runnable (~<= 35 deg) while honoring 120-240px length bounds.
         const minLength = Math.max(120, Math.round(height * 1.45));
         const length = randomInt(minLength, 240);
         return {

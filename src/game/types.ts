@@ -49,6 +49,7 @@ export interface TerrainZone {
   surface: SurfaceId;
   themeId?: RaceThemeId;
   weatherId?: WeatherId;
+  biomeId?: string;
   biomeName?: string;
   sectorIndex?: number;
   start: number;
