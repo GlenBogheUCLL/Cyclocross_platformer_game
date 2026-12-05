@@ -1,37 +1,105 @@
 import type { Engine } from "matter-js";
+import { PHYSICS_CONFIG } from "../config/physicsConfig";
+import { getWeather } from "../config/weatherConfig";
 import type { RaceThemeId, SurfaceId, WeatherId } from "../game/types";
 import type { CourseBuilder } from "./CourseBuilder";
-import type { CourseBlueprintSegment, EndlessSector } from "./blueprint";
+import type { CourseBlueprintSegment, EndlessChunk } from "./blueprint";
 
-interface EndlessBiome {
+export const BIOME_LENGTH_METERS = 2000;
+const BIOME_LENGTH_PIXELS = BIOME_LENGTH_METERS * PHYSICS_CONFIG.world.pixelsPerMeter;
+const LOOK_AHEAD_PIXELS = 2500;
+const CLEANUP_BEHIND_PIXELS = 1500;
+const OPENING_RUNWAY_LENGTH = 750;
+const START_RIDER_X = 150;
+const ELEVATION_SAFETY_LIMIT = -150;
+
+type EndlessPropKind = "mud" | "sand" | "planks" | "stairs" | "flyover" | "rollers" | "straight";
+
+interface BiomePreset {
   id: string;
   name: string;
   theme: RaceThemeId;
   weather: WeatherId;
   ground: SurfaceId;
-  challenge: "mud" | "sand" | "snow" | "ice";
+  propWeights: Record<EndlessPropKind, number>;
 }
 
-const BIOMES: readonly EndlessBiome[] = [
-  { id: "muddy-bog", name: "MUDDY BOG", theme: "MUD", weather: "RAIN", ground: "grass", challenge: "mud" },
-  { id: "sand-dunes", name: "SAND DUNES", theme: "SAND", weather: "DRY", ground: "hardpack", challenge: "sand" },
-  { id: "alpine-pass", name: "ALPINE PASS", theme: "SNOW", weather: "SNOWFALL", ground: "snow", challenge: "snow" },
-  { id: "frosted-woods", name: "FROSTED WOODS", theme: "SNOW", weather: "FROST", ground: "grass", challenge: "ice" },
-  { id: "night-circuit", name: "NIGHT CIRCUIT", theme: "NIGHT_HARDPACK", weather: "DAMP", ground: "hardpack", challenge: "ice" },
+const BIOME_PRESETS: readonly BiomePreset[] = [
+  {
+    id: "flemish-mud-classic",
+    name: "FLEMISH MUD CLASSIC",
+    theme: "MUD",
+    weather: "RAIN",
+    ground: "grass",
+    propWeights: { mud: 40, stairs: 22, planks: 22, flyover: 8, sand: 4, rollers: 4, straight: 0 },
+  },
+  {
+    id: "coastal-sand-dunes",
+    name: "COASTAL SAND DUNES",
+    theme: "SAND",
+    weather: "DRY",
+    ground: "hardpack",
+    propWeights: { sand: 38, flyover: 22, rollers: 24, planks: 8, stairs: 4, mud: 4, straight: 0 },
+  },
+  {
+    id: "alpine-snow-pass",
+    name: "ALPINE SNOW PASS",
+    theme: "SNOW",
+    weather: "SNOWFALL",
+    ground: "snow",
+    propWeights: { stairs: 28, flyover: 24, rollers: 28, planks: 12, mud: 4, sand: 4, straight: 0 },
+  },
+  {
+    id: "frosted-quarry",
+    name: "FROSTED QUARRY",
+    theme: "HARDPACK",
+    weather: "FROST",
+    ground: "hardpack",
+    propWeights: { straight: 28, planks: 26, mud: 16, sand: 16, flyover: 8, stairs: 6, rollers: 0 },
+  },
+  {
+    id: "night-floodlight-circuit",
+    name: "NIGHT FLOODLIGHT CIRCUIT",
+    theme: "NIGHT_HARDPACK",
+    weather: "DAMP",
+    ground: "hardpack",
+    propWeights: { planks: 30, flyover: 26, stairs: 20, rollers: 10, mud: 8, straight: 6, sand: 0 },
+  },
 ];
 
-const PIXELS_PER_KILOMETER = 45_000;
-const GENERATE_AHEAD_DISTANCE = 7_000;
-const RECYCLE_BEHIND_DISTANCE = 1_500;
-const MIN_SECTOR_LENGTH = 22_500;
-const MAX_SECTOR_LENGTH = 36_000;
+function randomRange(min: number, max: number): number {
+  return min + Math.random() * (max - min);
+}
+
+function randomInt(min: number, max: number): number {
+  return Math.floor(randomRange(min, max + 1));
+}
 
 export class EndlessGenerator {
-  private nextSectorIndex = 0;
-  private previousBiomeId: string | null = null;
+  private currentBiomeIndex = 0;
+  private currentBiome: BiomePreset = this.pickBiome(null);
+  private nextBoundaryX = START_RIDER_X + BIOME_LENGTH_PIXELS;
+  private relativeY = 0;
+  private chunkCounter = 0;
+  private lastPropKind: EndlessPropKind | null = null;
 
-  createStartingSector(): EndlessSector {
-    return this.createSector(0);
+  createStartingChunk(): EndlessChunk {
+    return {
+      biomeIndex: this.currentBiomeIndex,
+      biomeName: this.currentBiome.name,
+      theme: this.currentBiome.theme,
+      weather: this.currentBiome.weather,
+      ground: this.currentBiome.ground,
+      segments: [
+        {
+          type: "flat",
+          id: "endless-start-runway",
+          label: this.currentBiome.name,
+          length: OPENING_RUNWAY_LENGTH,
+          surfaceOverride: this.currentBiome.ground,
+        },
+      ],
+    };
   }
 
   update(
@@ -40,106 +108,316 @@ export class EndlessGenerator {
     course: CourseBuilder,
     engine: Engine,
   ): void {
-    while (course.finishX - playerX < GENERATE_AHEAD_DISTANCE) {
-      const distanceKm = Math.max(0, playerX / PIXELS_PER_KILOMETER);
-      const sector = this.createSector(distanceKm);
-      course.appendEndlessSector(sector, engine);
+    const horizonX = Math.max(playerX, cameraX) + LOOK_AHEAD_PIXELS;
+    while (course.finishX < horizonX) {
+      const chunk = this.createNextChunk(course.finishX);
+      course.appendEndlessChunk(chunk, engine);
     }
 
     course.recycleBefore(
-      Math.min(playerX, cameraX) - RECYCLE_BEHIND_DISTANCE,
+      Math.min(playerX, cameraX) - CLEANUP_BEHIND_PIXELS,
       engine,
     );
   }
 
-  private createSector(distanceKm: number): EndlessSector {
-    const biome = this.pickBiome();
-    const index = this.nextSectorIndex;
-    this.nextSectorIndex += 1;
-    this.previousBiomeId = biome.id;
+  private createNextChunk(courseEndX: number): EndlessChunk {
+    // Switch to a new biome and spawn a 2 km checkpoint arch when reaching the boundary.
+    let boundaryCheckpoint: EndlessChunk["checkpoint"];
+    if (courseEndX >= this.nextBoundaryX - 1) {
+      this.currentBiomeIndex += 1;
+      this.currentBiome = this.pickBiome(this.currentBiome.id);
+      this.nextBoundaryX += BIOME_LENGTH_PIXELS;
+      this.lastPropKind = null;
+      const weather = getWeather(this.currentBiome.weather);
+      boundaryCheckpoint = {
+        id: this.currentBiomeIndex,
+        label: `${this.currentBiome.name} · ${weather.name.toUpperCase()}`,
+      };
+    }
 
-    const difficulty = Math.floor(distanceKm / 2);
-    const pitLength = 4_200 + Math.min(difficulty * 300, 2_400);
-    const stairsLength = 2_800 + Math.min(difficulty * 120, 1_200);
-    const stairsHeight = 340 + Math.min(difficulty * 38, 250);
-    const plankCount = 2 + Math.min(1, Math.floor(difficulty / 2));
-    const plankSpacing = 440;
-    const rampLength = Math.max(900, 1_250 - difficulty * 35);
-    const flyoverHeight = 280 + Math.min(difficulty * 28, 180);
-    const flyoverDeckLength = 700;
-    const approachLength = index === 0 ? 8_000 : 3_500;
-    const fixedLength =
-      approachLength +
-      pitLength +
-      plankCount * plankSpacing +
-      stairsLength * 2 +
-      rampLength * 2 +
-      flyoverDeckLength;
-    const targetLength = Math.max(
-      index === 0
-        ? MIN_SECTOR_LENGTH
-        : MIN_SECTOR_LENGTH + Math.random() * (MAX_SECTOR_LENGTH - MIN_SECTOR_LENGTH),
-      fixedLength + 2_500,
-    );
-    const recoveryLength = targetLength - fixedLength;
-    const identity = `endless-sector-${index}`;
+    const biome = this.currentBiome;
+    const difficulty = this.currentBiomeIndex;
+    const remainingToBoundary = Math.round(this.nextBoundaryX - courseEndX);
+    const idPrefix = `endless-b${biome.id}-${this.chunkCounter++}`;
+
+    // After a biome arch, open with a clean lead-in flat before the first obstacle.
+    if (boundaryCheckpoint) {
+      const leadInLength = Math.min(remainingToBoundary, randomInt(280, 380));
+      return {
+        biomeIndex: this.currentBiomeIndex,
+        biomeName: biome.name,
+        theme: biome.theme,
+        weather: biome.weather,
+        ground: biome.ground,
+        checkpoint: boundaryCheckpoint,
+        segments: [
+          {
+            type: "flat",
+            id: `${idPrefix}-leadin`,
+            label: biome.name,
+            length: leadInLength,
+            surfaceOverride: biome.ground,
+          },
+        ],
+      };
+    }
+
+    const flatLength = this.pickRecoveryFlatLength(difficulty);
+    const propKind = this.pickWeightedProp(biome);
+    const { segments: obstacleSegments, length: obstacleLength, deltaY } =
+      this.buildObstacle(propKind, biome, difficulty, idPrefix);
+
+    const projectedRelativeY = this.relativeY + deltaY;
+    const needsSafetyDescent = projectedRelativeY < ELEVATION_SAFETY_LIMIT;
+    const descentDrop = needsSafetyDescent ? Math.round(Math.abs(projectedRelativeY)) : 0;
+    const descentLength = needsSafetyDescent
+      ? Math.max(360, Math.round(descentDrop * 3.6))
+      : 0;
+    const totalChunkLength = flatLength + obstacleLength + descentLength;
+
+    // Close out the current 2 km biome cleanly at the boundary without splitting an obstacle across it.
+    if (totalChunkLength > remainingToBoundary - 250) {
+      return this.createBoundaryClosingChunk(biome, remainingToBoundary, idPrefix);
+    }
+
+    this.lastPropKind = propKind;
+    this.relativeY = needsSafetyDescent ? 0 : projectedRelativeY;
+
     const segments: CourseBlueprintSegment[] = [
-      { type: "flat", id: `${identity}-approach`, length: approachLength, surfaceOverride: biome.ground },
-      this.createChallengeSegment(biome, pitLength, difficulty, identity),
       {
-        type: "planks",
-        id: `${identity}-planks`,
-        count: plankCount,
-        spacing: plankSpacing,
-        height: 24 + Math.min(difficulty * 4, 22),
-        surfaceOverride: "wood",
+        type: "flat",
+        id: `${idPrefix}-flat`,
+        label: biome.name,
+        length: flatLength,
+        surfaceOverride: biome.ground,
       },
-      { type: "stairs", id: `${identity}-stairs`, length: stairsLength, height: stairsHeight },
-      { type: "downhill", id: `${identity}-descent`, length: stairsLength, dropHeight: stairsHeight, surface: biome.ground },
-      {
-        type: "flyover",
-        id: `${identity}-flyover`,
-        rampLength,
-        height: flyoverHeight,
-        deckLength: flyoverDeckLength,
-      },
-      { type: "flat", id: `${identity}-recovery`, length: recoveryLength, surfaceOverride: biome.ground },
+      ...obstacleSegments,
     ];
 
+    if (needsSafetyDescent) {
+      segments.push({
+        type: "downhill",
+        id: `${idPrefix}-safety-descent`,
+        label: "ELEVATION RECOVERY",
+        length: descentLength,
+        dropHeight: descentDrop,
+        surface: biome.ground,
+      });
+    }
+
     return {
-      index,
+      biomeIndex: this.currentBiomeIndex,
       biomeName: biome.name,
       theme: biome.theme,
       weather: biome.weather,
+      ground: biome.ground,
       segments,
     };
   }
 
-  private createChallengeSegment(
-    biome: EndlessBiome,
-    length: number,
-    difficulty: number,
-    identity: string,
-  ): CourseBlueprintSegment {
-    const intensity = Math.min(1, 0.48 + difficulty * 0.06);
-    const id = `${identity}-${biome.id}-challenge`;
-    if (biome.challenge === "mud") return { type: "mud", id, length, intensity };
-    if (biome.challenge === "sand") return { type: "sand", id, length, intensity };
+  private createBoundaryClosingChunk(
+    biome: BiomePreset,
+    remainingLength: number,
+    idPrefix: string,
+  ): EndlessChunk {
+    const segments: CourseBlueprintSegment[] = [];
+    const safeRemaining = Math.max(1, remainingLength);
+    const yDelta = Math.round(this.relativeY);
+
+    if (yDelta < -1) {
+      const dropHeight = Math.abs(yDelta);
+      const descentLength = Math.min(safeRemaining, Math.max(240, Math.round(dropHeight * 3.6)));
+      segments.push({
+        type: "downhill",
+        id: `${idPrefix}-boundary-descent`,
+        label: "APPROACHING CHECKPOINT",
+        length: descentLength,
+        dropHeight,
+        surface: biome.ground,
+      });
+      const tailLength = safeRemaining - descentLength;
+      if (tailLength >= 1) {
+        segments.push({
+          type: "flat",
+          id: `${idPrefix}-boundary-flat`,
+          label: biome.name,
+          length: tailLength,
+          surfaceOverride: biome.ground,
+        });
+      }
+    } else if (yDelta > 1) {
+      segments.push({
+        type: "profile",
+        id: `${idPrefix}-boundary-level`,
+        label: "APPROACHING CHECKPOINT",
+        surface: biome.ground,
+        length: safeRemaining,
+        rise: -yDelta,
+      });
+    } else {
+      segments.push({
+        type: "flat",
+        id: `${idPrefix}-boundary-flat`,
+        label: biome.name,
+        length: safeRemaining,
+        surfaceOverride: biome.ground,
+      });
+    }
+
+    this.relativeY = 0;
+    this.lastPropKind = null;
     return {
-      type: "profile",
-      id,
-      length,
-      surface: biome.challenge,
-      profile: [
-        { distance: length * 0.34, rise: -26 },
-        { distance: length * 0.68, rise: 14 },
-        { distance: length, rise: 0 },
-      ],
+      biomeIndex: this.currentBiomeIndex,
+      biomeName: biome.name,
+      theme: biome.theme,
+      weather: biome.weather,
+      ground: biome.ground,
+      segments,
     };
   }
 
-  private pickBiome(): EndlessBiome {
-    const candidates = BIOMES.filter((biome) => biome.id !== this.previousBiomeId);
+  private pickRecoveryFlatLength(difficulty: number): number {
+    // Shrink rhythm flats gradually from 330-450px toward 250-340px as biomes progress.
+    const min = Math.max(250, 330 - difficulty * 14);
+    const max = Math.max(320, 450 - difficulty * 18);
+    return randomInt(min, max);
+  }
+
+  private buildObstacle(
+    kind: EndlessPropKind,
+    biome: BiomePreset,
+    difficulty: number,
+    idPrefix: string,
+  ): { segments: CourseBlueprintSegment[]; length: number; deltaY: number } {
+    const pitMin = Math.min(260, 150 + difficulty * 18);
+    const pitMax = Math.min(380, 260 + difficulty * 22);
+
+    switch (kind) {
+      case "mud": {
+        const length = randomInt(pitMin, pitMax);
+        const intensity = Math.min(0.98, randomRange(0.32, 0.84) + difficulty * 0.04);
+        return {
+          segments: [{ type: "mud", id: `${idPrefix}-mud`, length, intensity }],
+          length,
+          deltaY: 0,
+        };
+      }
+      case "sand": {
+        const length = randomInt(pitMin, pitMax);
+        const intensity = Math.min(0.98, randomRange(0.35, 0.86) + difficulty * 0.04);
+        return {
+          segments: [{ type: "sand", id: `${idPrefix}-sand`, length, intensity }],
+          length,
+          deltaY: 0,
+        };
+      }
+      case "planks": {
+        const minCount = biome.id === "frosted-quarry" || difficulty >= 2 ? 2 : 1;
+        const count = randomInt(minCount, 3);
+        const spacing = randomInt(230, 330);
+        const height = randomInt(30, Math.min(38, 34 + difficulty));
+        return {
+          segments: [
+            {
+              type: "planks",
+              id: `${idPrefix}-planks`,
+              count,
+              spacing,
+              height,
+              surfaceOverride: biome.ground,
+            },
+          ],
+          length: count * spacing,
+          deltaY: 0,
+        };
+      }
+      case "stairs": {
+        const height = randomInt(70, Math.min(130, 105 + difficulty * 5));
+        // Keep stair grade runnable (~<= 35 deg) while honoring 120-240px length bounds.
+        const minLength = Math.max(120, Math.round(height * 1.45));
+        const length = randomInt(minLength, 240);
+        return {
+          segments: [{ type: "stairs", id: `${idPrefix}-stairs`, length, height }],
+          length,
+          deltaY: -height,
+        };
+      }
+      case "flyover": {
+        const height = randomInt(75, Math.min(135, 115 + difficulty * 4));
+        const rampLength = randomInt(Math.max(180, Math.round(height * 1.9)), 280);
+        const deckLength = randomInt(220, 360);
+        return {
+          segments: [
+            {
+              type: "flyover",
+              id: `${idPrefix}-flyover`,
+              rampLength,
+              height,
+              deckLength,
+            },
+          ],
+          length: rampLength * 2 + deckLength,
+          deltaY: 0,
+        };
+      }
+      case "rollers": {
+        const length = randomInt(340, 520);
+        const crest = -randomInt(22, 42);
+        const trough = randomInt(16, 34);
+        return {
+          segments: [
+            {
+              type: "profile",
+              id: `${idPrefix}-rollers`,
+              label: "ROLLING HILLS",
+              surface: biome.ground,
+              length,
+              profile: [
+                { distance: Math.round(length * 0.32), rise: crest },
+                { distance: Math.round(length * 0.68), rise: trough },
+                { distance: length, rise: 0 },
+              ],
+            },
+          ],
+          length,
+          deltaY: 0,
+        };
+      }
+      case "straight": {
+        const length = randomInt(320, 480);
+        return {
+          segments: [
+            {
+              type: "flat",
+              id: `${idPrefix}-straight`,
+              label: "FAST STRAIGHT",
+              length,
+              surfaceOverride: "tarmac",
+            },
+          ],
+          length,
+          deltaY: 0,
+        };
+      }
+    }
+  }
+
+  private pickWeightedProp(biome: BiomePreset): EndlessPropKind {
+    const entries = (Object.entries(biome.propWeights) as Array<[EndlessPropKind, number]>)
+      .filter(([, weight]) => weight > 0);
+    const nonRepeating = entries.filter(([kind]) => kind !== this.lastPropKind);
+    const pool = nonRepeating.length > 0 ? nonRepeating : entries;
+    const totalWeight = pool.reduce((sum, [, weight]) => sum + weight, 0);
+    let roll = Math.random() * totalWeight;
+    for (const [kind, weight] of pool) {
+      roll -= weight;
+      if (roll <= 0) return kind;
+    }
+    return pool[pool.length - 1]![0];
+  }
+
+  private pickBiome(excludeId: string | null): BiomePreset {
+    const candidates = BIOME_PRESETS.filter((biome) => biome.id !== excludeId);
     return candidates[Math.floor(Math.random() * candidates.length)]!;
   }
 }

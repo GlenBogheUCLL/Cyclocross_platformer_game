@@ -16,11 +16,49 @@ import {
 } from "../config/customizationConfig";
 import { getTheme } from "../config/themeConfig";
 import { getWeather, mixHexColors } from "../config/weatherConfig";
-import type { GameSnapshot, TerrainPoint, TerrainZone } from "./types";
+import type { GameSnapshot, RaceThemeId, TerrainPoint, TerrainZone, WeatherId, WeatherParticleEffect } from "./types";
 
 const TWO_PI = Math.PI * 2;
 const RUNNER_VISUAL_SCALE = 0.9;
 const RIDER_SKIN = "#e4d3a1";
+const BIOME_TRANSITION_MS = 2000;
+
+function parseCssColor(color: string): [number, number, number, number] {
+  const hexMatch = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim());
+  if (hexMatch) {
+    const raw = hexMatch[1]!;
+    const full = raw.length === 3 ? raw.split("").map((ch) => ch + ch).join("") : raw;
+    const value = Number.parseInt(full, 16);
+    return [(value >> 16) & 255, (value >> 8) & 255, value & 255, 1];
+  }
+  const rgbMatch = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/i.exec(color.trim());
+  if (rgbMatch) {
+    return [
+      Number(rgbMatch[1]),
+      Number(rgbMatch[2]),
+      Number(rgbMatch[3]),
+      rgbMatch[4] === undefined ? 1 : Number(rgbMatch[4]),
+    ];
+  }
+  throw new Error(`Unsupported color format in renderer transition: ${color}`);
+}
+
+function lerpColor(from: string, to: string, t: number): string {
+  if (t <= 0) return from;
+  if (t >= 1) return to;
+  const [r1, g1, b1, a1] = parseCssColor(from);
+  const [r2, g2, b2, a2] = parseCssColor(to);
+  const r = Math.round(r1 + (r2 - r1) * t);
+  const g = Math.round(g1 + (g2 - g1) * t);
+  const b = Math.round(b1 + (b2 - b1) * t);
+  const a = a1 + (a2 - a1) * t;
+  return `rgba(${r}, ${g}, ${b}, ${a.toFixed(3)})`;
+}
+
+function smoothstep(t: number): number {
+  const clamped = Math.max(0, Math.min(1, t));
+  return clamped * clamped * (3 - 2 * clamped);
+}
 
 type RiderPreviewMode = "bike" | "running";
 
@@ -153,6 +191,14 @@ export class Renderer {
     rider: { ...DEFAULT_RIDER_CUSTOMIZATION },
     bike: { ...DEFAULT_BIKE_CUSTOMIZATION },
   };
+  private currentAtmosphere: { theme: RaceThemeId; weather: WeatherId } | null = null;
+  private atmosphereTransition: {
+    fromTheme: RaceThemeId;
+    fromWeather: WeatherId;
+    toTheme: RaceThemeId;
+    toWeather: WeatherId;
+    startTime: number;
+  } | null = null;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const context = canvas.getContext("2d", { alpha: false });
@@ -165,7 +211,7 @@ export class Renderer {
   render(game: GameSnapshot): void {
     const ctx = this.context;
     const width = game.width;
-    const height = game.height;
+    this.updateAtmosphereTransition(game);
     this.drawSky(game);
     this.drawParallax(game);
 
@@ -183,6 +229,67 @@ export class Renderer {
     this.drawSpeedEffects(game);
     this.drawWeatherParticles(game);
     this.drawGrain();
+  }
+
+  private updateAtmosphereTransition(game: GameSnapshot): void {
+    if (
+      !this.currentAtmosphere ||
+      !game.endlessMode ||
+      game.phase === "home" ||
+      game.phase === "countdown" ||
+      game.elapsed < 0.05
+    ) {
+      this.currentAtmosphere = { theme: game.theme, weather: game.weather };
+      this.atmosphereTransition = null;
+      return;
+    }
+
+    if (
+      this.currentAtmosphere.theme !== game.theme ||
+      this.currentAtmosphere.weather !== game.weather
+    ) {
+      this.atmosphereTransition = {
+        fromTheme: this.currentAtmosphere.theme,
+        fromWeather: this.currentAtmosphere.weather,
+        toTheme: game.theme,
+        toWeather: game.weather,
+        startTime: performance.now(),
+      };
+      this.currentAtmosphere = { theme: game.theme, weather: game.weather };
+    }
+
+    if (
+      this.atmosphereTransition &&
+      performance.now() - this.atmosphereTransition.startTime >= BIOME_TRANSITION_MS
+    ) {
+      this.atmosphereTransition = null;
+    }
+  }
+
+  private getAtmosphereBlend(game: GameSnapshot): {
+    fromTheme: RaceThemeId;
+    toTheme: RaceThemeId;
+    fromWeather: WeatherId;
+    toWeather: WeatherId;
+    t: number;
+  } {
+    if (!this.atmosphereTransition) {
+      return {
+        fromTheme: game.theme,
+        toTheme: game.theme,
+        fromWeather: game.weather,
+        toWeather: game.weather,
+        t: 1,
+      };
+    }
+    const elapsed = performance.now() - this.atmosphereTransition.startTime;
+    return {
+      fromTheme: this.atmosphereTransition.fromTheme,
+      toTheme: this.atmosphereTransition.toTheme,
+      fromWeather: this.atmosphereTransition.fromWeather,
+      toWeather: this.atmosphereTransition.toWeather,
+      t: smoothstep(elapsed / BIOME_TRANSITION_MS),
+    };
   }
 
   setCustomization(customization: Customization): void {
@@ -336,62 +443,81 @@ export class Renderer {
 
   private drawSky(game: GameSnapshot): void {
     const ctx = this.context;
-    const background = getTheme(game.theme).background;
+    const blend = this.getAtmosphereBlend(game);
+    const fromBg = getTheme(blend.fromTheme).background;
+    const toBg = getTheme(blend.toTheme).background;
     const sky = ctx.createLinearGradient(0, 0, 0, game.height);
-    sky.addColorStop(0, background.sky[0]);
-    sky.addColorStop(0.46, background.sky[1]);
-    sky.addColorStop(0.72, background.sky[2]);
-    sky.addColorStop(1, background.sky[3]);
+    sky.addColorStop(0, lerpColor(fromBg.sky[0], toBg.sky[0], blend.t));
+    sky.addColorStop(0.46, lerpColor(fromBg.sky[1], toBg.sky[1], blend.t));
+    sky.addColorStop(0.72, lerpColor(fromBg.sky[2], toBg.sky[2], blend.t));
+    sky.addColorStop(1, lerpColor(fromBg.sky[3], toBg.sky[3], blend.t));
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, game.width, game.height);
-    const weatherVisual = getWeather(game.weather).visual;
-    ctx.fillStyle = weatherVisual.skyTint;
+
+    const fromWeather = getWeather(blend.fromWeather).visual;
+    const toWeather = getWeather(blend.toWeather).visual;
+    ctx.fillStyle = lerpColor(fromWeather.skyTint, toWeather.skyTint, blend.t);
     ctx.fillRect(0, 0, game.width, game.height);
-    ctx.fillStyle = weatherVisual.skyOverlay;
+    ctx.fillStyle = lerpColor(fromWeather.skyOverlay, toWeather.skyOverlay, blend.t);
     ctx.fillRect(0, 0, game.width, game.height);
 
-    if (weatherVisual.sunGlare && !background.nightLighting) {
+    const nightAlpha = (fromBg.nightLighting ? 1 - blend.t : 0) + (toBg.nightLighting ? blend.t : 0);
+    const dayAlpha = 1 - nightAlpha;
+
+    if (dayAlpha > 0.01 && (fromWeather.sunGlare || toWeather.sunGlare)) {
       const glareX = game.width * 0.73;
       const glareY = game.height * 0.22;
+      const fromGlare = fromBg.nightLighting ? "rgba(255,229,153,0)" : (fromWeather.sunGlare ?? "rgba(255,229,153,0)");
+      const toGlare = toBg.nightLighting ? "rgba(255,229,153,0)" : (toWeather.sunGlare ?? "rgba(255,229,153,0)");
       const glare = ctx.createRadialGradient(glareX, glareY, 8, glareX, glareY, game.height * 0.5);
-      glare.addColorStop(0, weatherVisual.sunGlare);
+      glare.addColorStop(0, lerpColor(fromGlare, toGlare, blend.t));
       glare.addColorStop(1, "rgba(255,229,153,0)");
       ctx.fillStyle = glare;
       ctx.fillRect(0, 0, game.width, game.height * 0.8);
     }
 
-    if (background.nightLighting) {
-      this.drawFloodlights(game, background.glow);
-      return;
+    const blendedGlow = lerpColor(fromBg.glow, toBg.glow, blend.t);
+    if (nightAlpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = nightAlpha;
+      this.drawFloodlights(game, blendedGlow);
+      ctx.restore();
     }
 
-    const glowX = game.width * 0.73;
-    const glowY = game.height * 0.22;
-    const glow = ctx.createRadialGradient(glowX, glowY, 2, glowX, glowY, game.height * 0.48);
-    glow.addColorStop(0, background.glow);
-    glow.addColorStop(1, "rgba(255,244,204,0)");
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, game.width, game.height * 0.78);
+    if (dayAlpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = dayAlpha;
+      const glowX = game.width * 0.73;
+      const glowY = game.height * 0.22;
+      const glow = ctx.createRadialGradient(glowX, glowY, 2, glowX, glowY, game.height * 0.48);
+      glow.addColorStop(0, blendedGlow);
+      glow.addColorStop(1, "rgba(255,244,204,0)");
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, game.width, game.height * 0.78);
 
-    ctx.fillStyle = "rgba(255,255,255,.25)";
-    ctx.beginPath();
-    ctx.ellipse(glowX, glowY, 31, 31, 0, 0, TWO_PI);
-    ctx.fill();
-    ctx.fillStyle = "#fff1c8";
-    ctx.beginPath();
-    ctx.ellipse(glowX, glowY, 18, 18, 0, 0, TWO_PI);
-    ctx.fill();
+      ctx.fillStyle = "rgba(255,255,255,.25)";
+      ctx.beginPath();
+      ctx.ellipse(glowX, glowY, 31, 31, 0, 0, TWO_PI);
+      ctx.fill();
+      ctx.fillStyle = "#fff1c8";
+      ctx.beginPath();
+      ctx.ellipse(glowX, glowY, 18, 18, 0, 0, TWO_PI);
+      ctx.fill();
+      ctx.restore();
+    }
   }
 
   private drawParallax(game: GameSnapshot): void {
     const ctx = this.context;
-    const background = getTheme(game.theme).background;
+    const blend = this.getAtmosphereBlend(game);
+    const fromBg = getTheme(blend.fromTheme).background;
+    const toBg = getTheme(blend.toTheme).background;
     const horizon = game.height * 0.61;
-    this.drawRidge(game, horizon - 52, 0.14, background.distantRidge, 105, 290);
-    this.drawRidge(game, horizon - 18, 0.24, background.middleRidge, 78, 235);
-    this.drawRidge(game, horizon + 16, 0.38, background.nearRidge, 56, 170);
-    this.drawTreeLine(game, horizon + 40);
-    ctx.fillStyle = background.horizonWash;
+    this.drawRidge(game, horizon - 52, 0.14, lerpColor(fromBg.distantRidge, toBg.distantRidge, blend.t), 105, 290);
+    this.drawRidge(game, horizon - 18, 0.24, lerpColor(fromBg.middleRidge, toBg.middleRidge, blend.t), 78, 235);
+    this.drawRidge(game, horizon + 16, 0.38, lerpColor(fromBg.nearRidge, toBg.nearRidge, blend.t), 56, 170);
+    this.drawTreeLine(game, horizon + 40, blend);
+    ctx.fillStyle = lerpColor(fromBg.horizonWash, toBg.horizonWash, blend.t);
     ctx.fillRect(0, horizon + 30, game.width, game.height - horizon - 30);
   }
 
@@ -411,24 +537,32 @@ export class Renderer {
     ctx.fill();
   }
 
-  private drawTreeLine(game: GameSnapshot, baseline: number): void {
+  private drawTreeLine(
+    game: GameSnapshot,
+    baseline: number,
+    blend: { fromTheme: RaceThemeId; toTheme: RaceThemeId; t: number },
+  ): void {
     const ctx = this.context;
-    const background = getTheme(game.theme).background;
+    const fromBg = getTheme(blend.fromTheme).background;
+    const toBg = getTheme(blend.toTheme).background;
+    const trunkColor = lerpColor(fromBg.treeTrunk, toBg.treeTrunk, blend.t);
+    const canopyColor = lerpColor(fromBg.treeCanopy, toBg.treeCanopy, blend.t);
+    const snowAlpha = (fromBg.snowfall ? 1 - blend.t : 0) + (toBg.snowfall ? blend.t : 0);
     const start = Math.floor(game.cameraX * 0.54 / 76) * 76 - 76;
     for (let x = start; x < game.cameraX * 0.54 + game.width + 90; x += 76) {
       const screenX = x - game.cameraX * 0.54;
       const height = 45 + (Math.sin(x * 0.071) + 1) * 27;
-      ctx.fillStyle = background.treeTrunk;
+      ctx.fillStyle = trunkColor;
       ctx.fillRect(screenX - 2, baseline - height * 0.25, 4, height * 0.55);
-      ctx.fillStyle = background.treeCanopy;
+      ctx.fillStyle = canopyColor;
       ctx.beginPath();
       ctx.moveTo(screenX, baseline - height);
       ctx.lineTo(screenX - height * 0.34, baseline - height * 0.2);
       ctx.lineTo(screenX + height * 0.31, baseline - height * 0.2);
       ctx.closePath();
       ctx.fill();
-      if (background.snowfall) {
-        ctx.fillStyle = "rgba(255,255,255,.82)";
+      if (snowAlpha > 0.01) {
+        ctx.fillStyle = `rgba(255,255,255,${(0.82 * snowAlpha).toFixed(3)})`;
         ctx.beginPath();
         ctx.moveTo(screenX, baseline - height);
         ctx.lineTo(screenX - height * 0.12, baseline - height * 0.61);
@@ -471,12 +605,28 @@ export class Renderer {
   }
 
   private drawWeatherParticles(game: GameSnapshot): void {
-    const effect = getWeather(game.weather).visual.particleEffect;
-    if (effect === "NONE") return;
+    const blend = this.getAtmosphereBlend(game);
+    const fromEffect = getWeather(blend.fromWeather).visual.particleEffect;
+    const toEffect = getWeather(blend.toWeather).visual.particleEffect;
+    if (blend.t < 1 && fromEffect !== toEffect) {
+      this.drawParticleEffect(game, fromEffect, 1 - blend.t);
+      this.drawParticleEffect(game, toEffect, blend.t);
+      return;
+    }
+    this.drawParticleEffect(game, toEffect, 1);
+  }
+
+  private drawParticleEffect(
+    game: GameSnapshot,
+    effect: WeatherParticleEffect,
+    alpha: number,
+  ): void {
+    if (effect === "NONE" || alpha <= 0.01) return;
     const ctx = this.context;
     const width = game.width + 20;
     const time = performance.now() / 1000;
     ctx.save();
+    ctx.globalAlpha = alpha;
     if (effect === "RAIN") {
       ctx.strokeStyle = "rgba(218,232,240,.3)";
       ctx.lineWidth = 1;
@@ -709,13 +859,15 @@ export class Renderer {
       if (!zone) continue;
       const y = this.zoneHeight(zone, checkpoint.x);
       if (checkpoint.isSectorBoundary) {
+        const weather = getWeather(checkpoint.weatherId ?? game.weather);
         this.drawSectorArch(
           ctx,
           checkpoint.x,
           y,
           checkpoint.id,
           checkpoint.biomeName ?? checkpoint.label,
-          getWeather(checkpoint.weatherId ?? game.weather).name,
+          weather.icon,
+          weather.name,
         );
         continue;
       }
@@ -744,25 +896,26 @@ export class Renderer {
     y: number,
     sector: number,
     biome: string,
-    weather: string,
+    weatherIcon: string,
+    weatherName: string,
   ): void {
     ctx.save();
     ctx.strokeStyle = "rgba(30,43,35,.82)";
     ctx.lineWidth = 6;
     ctx.beginPath();
-    ctx.moveTo(x - 118, y);
-    ctx.lineTo(x - 118, y - 126);
-    ctx.lineTo(x + 118, y - 126);
-    ctx.lineTo(x + 118, y);
+    ctx.moveTo(x - 134, y);
+    ctx.lineTo(x - 134, y - 130);
+    ctx.lineTo(x + 134, y - 130);
+    ctx.lineTo(x + 134, y);
     ctx.stroke();
     ctx.fillStyle = "#d77b56";
-    ctx.fillRect(x - 112, y - 145, 224, 40);
+    ctx.fillRect(x - 132, y - 150, 264, 42);
     ctx.fillStyle = "#fff0d3";
     ctx.textAlign = "center";
     ctx.font = "700 10px 'DM Mono', monospace";
-    ctx.fillText(`SECTOR ${String(sector).padStart(2, "0")} · ${biome}`, x, y - 128, 210);
-    ctx.font = "500 8px 'DM Mono', monospace";
-    ctx.fillText(weather.toUpperCase(), x, y - 113);
+    ctx.fillText(`BIOME ${String(sector + 1).padStart(2, "0")} · ${biome}`, x, y - 131, 250);
+    ctx.font = "600 9px 'DM Mono', monospace";
+    ctx.fillText(`${weatherIcon} ${weatherName.toUpperCase()} · TIME BONUS`, x, y - 115, 250);
     ctx.textAlign = "start";
     ctx.restore();
   }

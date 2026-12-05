@@ -29,10 +29,15 @@ export interface CourseBlueprint {
   obstacles?: Array<Omit<CourseObstacle, "x" | "cleared"> & { distance: number }>;
 }
 
-export interface EndlessSector {
-  index: number;
+export interface EndlessChunk {
+  biomeIndex: number;
   biomeName: string;
   theme: RaceThemeId;
   weather: WeatherId;
+  ground: SurfaceId;
   segments: CourseBlueprintSegment[];
+  checkpoint?: {
+    id: number;
+    label: string;
+  };
 }

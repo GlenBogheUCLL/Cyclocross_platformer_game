@@ -21,7 +21,7 @@ import { Planks } from "./props/Planks";
 import { SandPit } from "./props/SandPit";
 import { SlopeSegment } from "./props/ProfileSegment";
 import { Stairs } from "./props/Stairs";
-import type { CourseBlueprint, CourseBlueprintSegment, EndlessSector } from "./blueprint";
+import type { CourseBlueprint, CourseBlueprintSegment, EndlessChunk } from "./blueprint";
 
 const SURFACE_LABELS: Record<SurfaceId, string> = {
   hardpack: "HARDPACK",
@@ -116,27 +116,29 @@ export class CourseBuilder {
     }
   }
 
-  appendEndlessSector(sector: EndlessSector, engine: Engine): void {
+  appendEndlessChunk(chunk: EndlessChunk, engine: Engine): void {
     const startX = this.finishX;
     const startY = this.endY;
     const previous = this.zones[this.zones.length - 1];
     const firstAddedIndex = this.zones.length;
-    const checkpointWeather = getWeather(sector.weather);
-    this.checkpoints.push({
-      id: sector.index,
-      x: startX,
-      label: `${sector.biomeName} · ${checkpointWeather.name.toUpperCase()}`,
-      isSectorBoundary: true,
-      biomeName: sector.biomeName,
-      themeId: sector.theme,
-      weatherId: sector.weather,
-    });
+
+    if (chunk.checkpoint) {
+      this.checkpoints.push({
+        id: chunk.checkpoint.id,
+        x: startX,
+        label: chunk.checkpoint.label,
+        isSectorBoundary: true,
+        biomeName: chunk.biomeName,
+        themeId: chunk.theme,
+        weatherId: chunk.weather,
+      });
+    }
 
     let currentX = startX;
     let currentY = startY;
-    for (const segment of sector.segments) {
+    for (const segment of chunk.segments) {
       const result = this.buildSegment(currentX, currentY, segment);
-      this.setZoneBiome(result.segments, sector.theme, sector.weather, sector.biomeName, sector.index);
+      this.setZoneBiome(result.segments, chunk.theme, chunk.weather, chunk.biomeName, chunk.biomeIndex);
       this.zones.push(...result.segments);
       this.obstacles.push(...result.obstacles);
       for (const zone of result.segments) this.buildTerrainZone(engine, zone);
@@ -151,10 +153,7 @@ export class CourseBuilder {
       (Math.abs(previous.end - first.start) > 0.001 ||
         Math.abs(previous.points[previous.points.length - 1]!.y - first.points[0]!.y) > 0.001)
     ) {
-      throw new Error(`Endless sector ${sector.index} does not connect to the previous sector.`);
-    }
-    if (Math.abs(currentY - startY) > MAX_FINISH_ELEVATION_DRIFT) {
-      throw new Error(`Endless sector ${sector.index} ends at an unbalanced elevation.`);
+      throw new Error(`Endless chunk in biome ${chunk.biomeIndex} does not connect to the previous segment.`);
     }
   }
 

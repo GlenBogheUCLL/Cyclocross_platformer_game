@@ -36,11 +36,12 @@ const LEGACY_BEST_TIME_KEY = "mudline:best-time:v1";
 const ENDLESS_BEST_DISTANCE_KEY = "mudline:endless-best-km:v1";
 const CROSS_COINS_KEY = "mudline:cross-coins:v1";
 const PIXELS_PER_KILOMETER = 45_000;
-const INITIAL_BROOM_TIME_SECONDS = 30;
+const INITIAL_BROOM_TIME_SECONDS = 60;
 const BROOM_PACE_TARGET_KMH = 30;
-const BROOM_MIN_DRAIN_RATE = 0.2;
-const BROOM_MAX_DRAIN_RATE = 1.6;
-const BROOM_RUN_DRAIN_RATE = 0.18;
+const BROOM_MIN_DRAIN_RATE = 0.06;
+const BROOM_MAX_DRAIN_RATE = 0.45;
+const BROOM_STALL_DRAIN_RATE = 1.4;
+const BROOM_RUN_DRAIN_RATE = 0.08;
 const FIXED_STEP_MS = 1000 / PHYSICS_CONFIG.world.simulationStepsPerSecond;
 const MUD_SAND_DISMOUNT_THRESHOLD_KMH = PHYSICS_CONFIG.stamina.mudSandDismountThresholdKmh;
 const THEME_LABELS: Record<RaceThemeId, string> = {
@@ -271,6 +272,9 @@ export class Game {
     const zone = this.course.zoneAt(playerX);
     const surface = this.course.surfaceAt(playerX);
     const slope = this.course.slopeAt(playerX);
+    if (this.endlessMode && zone.weatherId) {
+      this.activeWeather = zone.weatherId;
+    }
 
     if (surface.id === "stairs" && this.physics.riderMode === "riding") {
       this.showToastOnce("stairs-dismount", "STAIRS AHEAD · DISMOUNT WITH E");
@@ -335,9 +339,9 @@ export class Game {
         this.physics.riderMode === "running"
           ? input.pedal || input.right
             ? BROOM_RUN_DRAIN_RATE
-            : BROOM_MAX_DRAIN_RATE
+            : BROOM_STALL_DRAIN_RATE
           : speedKmh < 3 || (isBog && speedKmh < 12)
-            ? BROOM_MAX_DRAIN_RATE
+            ? BROOM_STALL_DRAIN_RATE
             : BROOM_MIN_DRAIN_RATE + (1 - pace) * (BROOM_MAX_DRAIN_RATE - BROOM_MIN_DRAIN_RATE);
       this.broomTimeRemaining = Math.max(0, this.broomTimeRemaining - FIXED_STEP_MS / 1000 * drainRate);
       if (this.broomTimeRemaining === 0) {
@@ -418,13 +422,14 @@ export class Game {
     if (this.endlessMode && next.isSectorBoundary) {
       this.endlessSectorsCleared += 1;
       const bonus = clamp(
-        28 - Math.floor(this.getEndlessDistanceKm() / 1.5),
-        22,
-        28,
+        52 - (this.endlessSectorsCleared - 1) * 4,
+        24,
+        52,
       );
       this.broomTimeRemaining += bonus;
+      const weather = getWeather(next.weatherId ?? this.activeWeather);
       this.showToast(
-        `SECTOR ${this.endlessSectorsCleared} CLEARED · +${bonus}s · ${next.label}`,
+        `BIOME ${this.endlessSectorsCleared + 1} · ${next.biomeName ?? next.label} ${weather.icon} · +${bonus}s`,
       );
       return;
     }
@@ -1070,25 +1075,26 @@ export class Game {
 
   private startEndless(): void {
     const generator = new EndlessGenerator();
-    const sector = generator.createStartingSector();
+    const start = generator.createStartingChunk();
     this.endlessMode = true;
     this.endlessGenerator = generator;
-    this.activeWeather = sector.weather;
+    this.activeWeather = start.weather;
     this.rider = new Rider();
     this.course = new CourseBuilder(
       {
         name: "Endless Cross Tour",
-        theme: sector.theme,
-        biomeName: sector.biomeName,
-        sectorIndex: sector.index,
+        theme: start.theme,
+        biomeName: start.biomeName,
+        sectorIndex: start.biomeIndex,
         startX: 0,
         startY: 540,
-        segments: sector.segments,
+        segments: start.segments,
         checkpoints: [{ id: 0, distance: 0, label: "START" }],
       },
-      sector.weather,
+      start.weather,
     );
     this.physics = new Bike(this.course, this.rider);
+    generator.update(150, 0, this.course, this.physics.engine);
     this.lastCheckpoint = this.course.checkpoints[0]!;
     this.endlessStartX = 150;
     this.broomTimeRemaining = INITIAL_BROOM_TIME_SECONDS;
