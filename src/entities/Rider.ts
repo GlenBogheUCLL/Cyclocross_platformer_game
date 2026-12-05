@@ -94,26 +94,32 @@ export class Rider {
       movingForward && (running ? input.sprint : surface.id !== "stairs" && input.bikeSprint);
     const sprinting = sprintRequested && !this.sprintLocked && this.staminaValue > 0;
     const bogTerrain = surface.id === "mud" || surface.id === "sand";
-    const deepBog =
-      bogTerrain &&
-      surface.staminaDrainMultiplier >= config.deepTerrainRunDrainMultiplierThreshold;
     const hardBogPedaling = !running && input.pedal && grounded && bogTerrain;
-    const difficultRunning =
-      running && movingForward && (surface.id === "stairs" || deepBog);
-    const exertionRate = (
-      (sprinting ? config.sprintDrainPerSecond : 0) +
-      (hardBogPedaling ? config.mudSandPedalDrainPerSecond : 0) +
-      (difficultRunning ? config.difficultRunningDrainPerSecond : 0)
-    ) * surface.staminaCostMultiplier;
+    const runningExertionRate = running
+      ? sprinting
+        ? config.runningSprintDrainPerSecond
+        : movingForward && bogTerrain
+          ? config.mudSandRunningDrainPerSecond
+          : 0
+      : 0;
+    const bikeExertionRate = running
+      ? 0
+      : (
+          (sprinting ? config.sprintDrainPerSecond : 0) +
+          (hardBogPedaling ? config.mudSandPedalDrainPerSecond : 0)
+        ) * surface.staminaCostMultiplier;
+    const exertionRate = running ? runningExertionRate : bikeExertionRate;
     const fastRecovery =
       !running &&
       (!input.pedal || slope > config.downhillRecoverySlopeThreshold);
     const recoveryRate =
       exertionRate > 0
         ? 0
-        : fastRecovery
-          ? config.fastRecoveryPerSecond
-          : config.cruisingRecoveryPerSecond;
+        : running
+          ? config.controlledRunningRecoveryPerSecond
+          : fastRecovery
+            ? config.fastRecoveryPerSecond
+            : config.cruisingRecoveryPerSecond;
     const timeStep = 1 / PHYSICS_CONFIG.world.simulationStepsPerSecond;
 
     this.staminaRateValue = recoveryRate - exertionRate;
