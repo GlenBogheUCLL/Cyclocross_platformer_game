@@ -217,7 +217,7 @@ export class Bike {
         const speed = Math.max(0, velocity);
         const approach = Math.min(
           1,
-          BIKE_CONFIG.bogSpeedApproachPerStep * deltaScale * (input.pedalPowerScale ?? 1),
+          BIKE_CONFIG.bogSpeedApproachPerStep * deltaScale,
         );
         Body.setVelocity(this.chassis, {
           x: speed + (topSpeed - speed) * approach,
@@ -341,7 +341,7 @@ export class Bike {
 
   private updateBikeVelocity(input: InputState, surface: SurfaceDefinition, slope: number, deltaScale: number): void {
     let velocity = this.chassis.velocity.x;
-    const sprinting = input.bikeSprint && input.pedal;
+    const sprinting = input.bikeSprint && input.pedal && surface.id !== "stairs";
     // Canvas y increases downward, so a climb to the right has a negative screen-space slope.
     const uphillGrade = -slope;
     const stairUphill =
@@ -372,7 +372,6 @@ export class Bike {
           surface.grip *
           (iceSprint ? BIKE_CONFIG.iceSprintTractionScale : 1) *
           driveSpeedPenalty *
-          (input.pedalPowerScale ?? 1) *
           deltaScale;
       }
 
@@ -382,7 +381,7 @@ export class Bike {
 
     if (input.pedal && !stairUphill) {
       const pedalSpin = bogTerrain
-        ? BIKE_CONFIG.bogPedalSpin * surface.grip * driveSpeedPenalty * (input.pedalPowerScale ?? 1)
+        ? BIKE_CONFIG.bogPedalSpin * surface.grip * driveSpeedPenalty
         : BIKE_CONFIG.regularPedalSpin;
       const weatherWheelSpin =
         sprinting && surface.id !== "ice" ? surface.wheelSpinMultiplier : 0;

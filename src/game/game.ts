@@ -308,9 +308,7 @@ export class Game {
         );
       }
       if (input.hopReleased && this.hopCharging) {
-        if (this.physics.hop(this.hopCharge)) {
-          this.rider.spendStamina(PHYSICS_CONFIG.stamina.hopCost);
-        }
+        this.physics.hop(this.hopCharge);
         this.hopCharging = false;
       }
     }
@@ -319,7 +317,6 @@ export class Game {
       input,
       surface,
       slope,
-      this.physics.isGrounded,
     );
     this.physics.update(physicsInput, surface, slope);
     this.vaultTimer = Math.max(0, this.vaultTimer - FIXED_STEP_MS / 1000);
@@ -586,14 +583,17 @@ export class Game {
       ? `RECOVER TO ${PHYSICS_CONFIG.stamina.sprintRecoveryThreshold}%`
       : staminaRate < 0
         ? `EFFORT ${staminaRate}/S`
-        : staminaRate >= PHYSICS_CONFIG.stamina.fastRecoveryPerSecond
+        : staminaRate >= PHYSICS_CONFIG.stamina.coastingRecoveryPerSecond
           ? `RECOVER +${staminaRate}/S`
           : staminaRate > 0
             ? `CRUISE +${staminaRate}/S`
             : staminaPercent <= PHYSICS_CONFIG.stamina.sprintRecoveryThreshold
               ? "LOW"
               : "READY";
-    this.ui.staminaCard.classList.toggle("stamina-low", staminaPercent <= 25 && staminaPercent > 0);
+    this.ui.staminaCard.classList.toggle(
+      "stamina-low",
+      staminaPercent <= PHYSICS_CONFIG.stamina.sprintRecoveryThreshold && staminaPercent > 0,
+    );
     this.ui.staminaCard.classList.toggle("stamina-empty", staminaPercent === 0);
     this.ui.staminaCard.classList.toggle("stamina-bogged", bogged);
     this.ui.state.textContent = this.physics.riderMode === "riding" ? "ON BIKE" : "CARRYING BIKE";

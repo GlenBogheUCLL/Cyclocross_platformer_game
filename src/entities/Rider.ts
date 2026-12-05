@@ -75,54 +75,37 @@ export class Rider {
     this.sprintLocked = false;
   }
 
-  spendStamina(amount: number): void {
-    this.staminaValue = Math.max(0, this.staminaValue - amount);
-    this.staminaRateValue = -amount;
-    if (this.staminaValue === 0) this.sprintLocked = true;
-  }
-
   updateStamina(
     input: InputState,
     surface: SurfaceDefinition,
     slope: number,
-    grounded: boolean,
   ): InputState {
     const config = PHYSICS_CONFIG.stamina;
     const running = this.currentMode === "running";
     const movingForward = running ? input.pedal || input.right : input.pedal;
+    const activelyMoving = running ? movingForward || input.left : input.pedal;
     const sprintRequested =
       movingForward && (running ? input.sprint : surface.id !== "stairs" && input.bikeSprint);
     const sprinting = sprintRequested && !this.sprintLocked && this.staminaValue > 0;
-    const bogTerrain = surface.id === "mud" || surface.id === "sand";
-    const hardBogPedaling = !running && input.pedal && grounded && bogTerrain;
-    const runningExertionRate = running
-      ? sprinting
-        ? config.runningSprintDrainPerSecond
-        : movingForward && bogTerrain
-          ? config.mudSandRunningDrainPerSecond
-          : 0
-      : 0;
-    const bikeExertionRate = running
-      ? 0
-      : (
-          (sprinting ? config.sprintDrainPerSecond : 0) +
-          (hardBogPedaling ? config.mudSandPedalDrainPerSecond : 0)
-        ) * surface.staminaCostMultiplier;
-    const exertionRate = running ? runningExertionRate : bikeExertionRate;
-    const fastRecovery =
-      !running &&
-      (!input.pedal || slope > config.downhillRecoverySlopeThreshold);
-    const recoveryRate =
-      exertionRate > 0
-        ? 0
-        : running
-          ? config.controlledRunningRecoveryPerSecond
-          : fastRecovery
-            ? config.fastRecoveryPerSecond
-            : config.cruisingRecoveryPerSecond;
-    const timeStep = 1 / PHYSICS_CONFIG.world.simulationStepsPerSecond;
 
-    this.staminaRateValue = recoveryRate - exertionRate;
+    // CourseBuilder.slopeAt() returns screen-space radians (+y is down), so negate for terrain grade (+ = uphill, - = downhill).
+    const slopeAngle = (-slope * 180) / Math.PI;
+    const heavyTerrain =
+      surface.id === "mud" || surface.id === "sand" || surface.id === "stairs";
+
+    let rate = 0;
+    if (sprinting) {
+      rate = -config.sprintDrainPerSecond;
+    } else if (heavyTerrain || slopeAngle > config.uphillPauseSlopeDeg) {
+      rate = 0;
+    } else if (slopeAngle < config.downhillRecoverySlopeDeg) {
+      rate = config.downhillRecoveryPerSecond;
+    } else {
+      rate = activelyMoving ? config.normalRecoveryPerSecond : config.coastingRecoveryPerSecond;
+    }
+
+    const timeStep = 1 / PHYSICS_CONFIG.world.simulationStepsPerSecond;
+    this.staminaRateValue = rate;
     this.staminaValue = Math.max(
       0,
       Math.min(config.maximum, this.staminaValue + this.staminaRateValue * timeStep),
@@ -134,15 +117,10 @@ export class Rider {
     }
 
     if (this.staminaValue > 0 && !this.sprintLocked) return input;
-    const pedalPowerScale =
-      !running && bogTerrain && this.staminaValue === 0
-        ? PHYSICS_CONFIG.bike.emptyBogPedalPowerScale
-        : undefined;
     return {
       ...input,
       sprint: false,
       bikeSprint: false,
-      ...(pedalPowerScale === undefined ? {} : { pedalPowerScale }),
     };
   }
 

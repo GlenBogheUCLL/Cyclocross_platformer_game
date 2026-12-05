@@ -96,7 +96,6 @@ export interface InputState {
   dismountPressed: boolean;
   sprint: boolean;
   bikeSprint: boolean;
-  pedalPowerScale?: number;
   lean: number;
   left: boolean;
   right: boolean;
