@@ -5,13 +5,16 @@ import type { RaceThemeId, SurfaceId, WeatherId } from "../game/types";
 import type { CourseBuilder } from "./CourseBuilder";
 import type { CourseBlueprintSegment, EndlessChunk } from "./blueprint";
 
-export const BIOME_LENGTH_METERS = 2000;
+export const BIOME_LENGTH_METERS = 1000;
 const BIOME_LENGTH_PIXELS = BIOME_LENGTH_METERS * PHYSICS_CONFIG.world.pixelsPerMeter;
 const LOOK_AHEAD_PIXELS = 2500;
 const CLEANUP_BEHIND_PIXELS = 1500;
 const OPENING_RUNWAY_LENGTH = 750;
 const START_RIDER_X = 150;
 const ELEVATION_SAFETY_LIMIT = -150;
+const MIN_FIRM_APPROACH_LENGTH = 220;
+const MIN_PIT_LENGTH = 260;
+const MAX_PIT_LENGTH = 480;
 
 type EndlessPropKind = "mud" | "sand" | "planks" | "stairs" | "flyover" | "rollers" | "straight";
 
@@ -121,7 +124,7 @@ export class EndlessGenerator {
   }
 
   private createNextChunk(courseEndX: number): EndlessChunk {
-    // Switch to a new biome and spawn a 2 km checkpoint arch when reaching the boundary.
+    // Switch to a new biome and spawn a 1 km checkpoint arch when reaching the boundary.
     let boundaryCheckpoint: EndlessChunk["checkpoint"];
     if (courseEndX >= this.nextBoundaryX - 1) {
       this.currentBiomeIndex += 1;
@@ -162,7 +165,7 @@ export class EndlessGenerator {
       };
     }
 
-    const flatLength = this.pickRecoveryFlatLength(difficulty);
+    const flatLength = Math.max(MIN_FIRM_APPROACH_LENGTH, this.pickRecoveryFlatLength(difficulty));
     const propKind = this.pickWeightedProp(biome);
     const { segments: obstacleSegments, length: obstacleLength, deltaY } =
       this.buildObstacle(propKind, biome, difficulty, idPrefix);
@@ -175,7 +178,7 @@ export class EndlessGenerator {
       : 0;
     const totalChunkLength = flatLength + obstacleLength + descentLength;
 
-    // Close out the current 2 km biome cleanly at the boundary without splitting an obstacle across it.
+    // Close out the current 1 km biome cleanly at the boundary without splitting an obstacle across it.
     if (totalChunkLength > remainingToBoundary - 250) {
       return this.createBoundaryClosingChunk(biome, remainingToBoundary, idPrefix);
     }
@@ -289,8 +292,8 @@ export class EndlessGenerator {
     difficulty: number,
     idPrefix: string,
   ): { segments: CourseBlueprintSegment[]; length: number; deltaY: number } {
-    const pitMin = Math.min(260, 150 + difficulty * 18);
-    const pitMax = Math.min(380, 260 + difficulty * 22);
+    const pitMin = Math.min(350, MIN_PIT_LENGTH + difficulty * 16);
+    const pitMax = Math.min(MAX_PIT_LENGTH, 360 + difficulty * 22);
 
     switch (kind) {
       case "mud": {

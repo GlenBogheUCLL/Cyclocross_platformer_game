@@ -36,7 +36,7 @@ const LEGACY_BEST_TIME_KEY = "mudline:best-time:v1";
 const ENDLESS_BEST_DISTANCE_KEY = "mudline:endless-best-km:v1";
 const CROSS_COINS_KEY = "mudline:cross-coins:v1";
 const PIXELS_PER_KILOMETER = 45_000;
-const INITIAL_BROOM_TIME_SECONDS = 60;
+const INITIAL_BROOM_TIME_SECONDS = 35;
 const BROOM_PACE_TARGET_KMH = 30;
 const BROOM_MIN_DRAIN_RATE = 0.06;
 const BROOM_MAX_DRAIN_RATE = 0.45;
@@ -422,9 +422,9 @@ export class Game {
     if (this.endlessMode && next.isSectorBoundary) {
       this.endlessSectorsCleared += 1;
       const bonus = clamp(
-        52 - (this.endlessSectorsCleared - 1) * 4,
-        24,
-        52,
+        18 - (this.endlessSectorsCleared - 1),
+        14,
+        18,
       );
       this.broomTimeRemaining += bonus;
       const weather = getWeather(next.weatherId ?? this.activeWeather);
