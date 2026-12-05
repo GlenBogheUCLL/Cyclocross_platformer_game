@@ -12,7 +12,7 @@ export type SurfaceId =
   | "ice"
   | "tarmac";
 export type RiderMode = "riding" | "running";
-export type RacePhase = "home" | "countdown" | "racing" | "paused" | "crashed" | "finished";
+export type RacePhase = "home" | "countdown" | "racing" | "paused" | "crashed" | "finished" | "endless_summary";
 export type RaceThemeId = "MUD" | "SAND" | "SNOW" | "NIGHT_HARDPACK" | "HARDPACK";
 export type WeatherId = "DRY" | "DAMP" | "RAIN" | "FROST" | "SNOWFALL";
 export type WeatherSelection = "DYNAMIC" | WeatherId;
@@ -47,6 +47,10 @@ export interface TerrainZone {
   id: string;
   label: string;
   surface: SurfaceId;
+  themeId?: RaceThemeId;
+  weatherId?: WeatherId;
+  biomeName?: string;
+  sectorIndex?: number;
   start: number;
   end: number;
   points: TerrainPoint[];
@@ -77,6 +81,10 @@ export interface Checkpoint {
   id: number;
   x: number;
   label: string;
+  isSectorBoundary?: boolean;
+  biomeName?: string;
+  themeId?: RaceThemeId;
+  weatherId?: WeatherId;
 }
 
 export interface InputState {
@@ -135,4 +143,5 @@ export interface GameSnapshot {
   vaulting: boolean;
   speedPulse: number;
   showFinishFlash: boolean;
+  endlessMode: boolean;
 }

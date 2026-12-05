@@ -24,6 +24,7 @@ import { Bike } from "../entities/Bike";
 import { Rider } from "../entities/Rider";
 import { COURSES, type CourseDefinition } from "../levels";
 import { CourseBuilder } from "../world/CourseBuilder";
+import { EndlessGenerator } from "../world/EndlessGenerator";
 import { InputController } from "./input";
 import { Renderer } from "./renderer";
 import type { Checkpoint, GameSnapshot, RacePhase, RaceThemeId, WeatherId, WeatherSelection } from "./types";
@@ -32,6 +33,14 @@ import { gameSpeedToKmh } from "./units";
 const BEST_TIME_KEY_PREFIX = "mudline:best-time:v3:";
 const LEGACY_BEST_TIME_KEY_PREFIX = "mudline:best-time:v2:";
 const LEGACY_BEST_TIME_KEY = "mudline:best-time:v1";
+const ENDLESS_BEST_DISTANCE_KEY = "mudline:endless-best-km:v1";
+const CROSS_COINS_KEY = "mudline:cross-coins:v1";
+const PIXELS_PER_KILOMETER = 45_000;
+const INITIAL_BROOM_TIME_SECONDS = 30;
+const BROOM_PACE_TARGET_KMH = 30;
+const BROOM_MIN_DRAIN_RATE = 0.2;
+const BROOM_MAX_DRAIN_RATE = 1.6;
+const BROOM_RUN_DRAIN_RATE = 0.18;
 const FIXED_STEP_MS = 1000 / PHYSICS_CONFIG.world.simulationStepsPerSecond;
 const MUD_SAND_DISMOUNT_THRESHOLD_KMH = PHYSICS_CONFIG.stamina.mudSandDismountThresholdKmh;
 const THEME_LABELS: Record<RaceThemeId, string> = {
@@ -77,6 +86,18 @@ export class Game {
   private readonly ui = {
     home: required<HTMLElement>("#home-overlay"),
     courseList: required<HTMLElement>("#course-list"),
+    courseProgress: required<HTMLElement>("#course-progress"),
+    endlessHud: required<HTMLElement>("#endless-hud"),
+    endlessDistance: required<HTMLElement>("#endless-distance-value"),
+    endlessBroom: required<HTMLElement>("#endless-broom-value"),
+    endlessBestDistance: required<HTMLElement>("#endless-best-km"),
+    coinBalance: required<HTMLElement>("#coin-balance"),
+    endlessSummary: required<HTMLElement>("#endless-summary-overlay"),
+    endlessSummaryDistance: required<HTMLElement>("#endless-summary-distance"),
+    endlessSummarySectors: required<HTMLElement>("#endless-summary-sectors"),
+    endlessSummaryCause: required<HTMLElement>("#endless-summary-cause"),
+    endlessSummaryCoins: required<HTMLElement>("#endless-summary-coins"),
+    endlessNewBest: required<HTMLElement>("#endless-new-best"),
     customizationOverlay: required<HTMLElement>("#customization-overlay"),
     customizationPreview: required<HTMLCanvasElement>("#customization-preview-canvas"),
     customizationStatus: required<HTMLElement>("#customization-status"),
@@ -145,6 +166,13 @@ export class Game {
   private customizationOpen = false;
   private customizationTab: "rider" | "bike" = "rider";
   private previewMode: "bike" | "running" = "bike";
+  private endlessMode = false;
+  private endlessGenerator: EndlessGenerator | null = null;
+  private endlessStartX = 150;
+  private broomTimeRemaining = INITIAL_BROOM_TIME_SECONDS;
+  private endlessSectorsCleared = 0;
+  private bestEndlessKm = 0;
+  private totalCoins = 0;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -161,6 +189,8 @@ export class Game {
     this.renderer.setCustomization(this.customization);
     this.bindUi();
     this.renderCourseCards();
+    this.loadEndlessProgress();
+    this.updateEndlessMenuStats();
     this.renderCustomizationOptions();
     this.updateCourseLabel();
     this.resize();
@@ -228,6 +258,14 @@ export class Game {
   }
 
   private simulateStep(): void {
+    if (this.endlessMode && this.endlessGenerator) {
+      this.endlessGenerator.update(
+        this.physics.riderX,
+        this.cameraX,
+        this.course,
+        this.physics.engine,
+      );
+    }
     const input = this.input.read();
     const playerX = this.physics.riderX;
     const zone = this.course.zoneAt(playerX);
@@ -286,9 +324,30 @@ export class Game {
     this.physics.update(physicsInput, surface, slope);
     this.vaultTimer = Math.max(0, this.vaultTimer - FIXED_STEP_MS / 1000);
     this.updateObstacles();
+    if (this.phase !== "racing") return;
     this.collectTokens();
     this.updateCheckpoint();
     this.checkLanding();
+    if (this.phase !== "racing") return;
+    if (this.endlessMode) {
+      const speedKmh = gameSpeedToKmh(Math.abs(this.physics.bikeState.speed));
+      const surfaceId = this.course.surfaceAt(this.physics.riderX).id;
+      const isBog = surfaceId === "mud" || surfaceId === "sand";
+      const pace = clamp(speedKmh / BROOM_PACE_TARGET_KMH, 0, 1);
+      const drainRate =
+        this.physics.riderMode === "running"
+          ? input.pedal || input.right
+            ? BROOM_RUN_DRAIN_RATE
+            : BROOM_MAX_DRAIN_RATE
+          : speedKmh < 3 || (isBog && speedKmh < 12)
+            ? BROOM_MAX_DRAIN_RATE
+            : BROOM_MIN_DRAIN_RATE + (1 - pace) * (BROOM_MAX_DRAIN_RATE - BROOM_MIN_DRAIN_RATE);
+      this.broomTimeRemaining = Math.max(0, this.broomTimeRemaining - FIXED_STEP_MS / 1000 * drainRate);
+      if (this.broomTimeRemaining === 0) {
+        this.endEndlessRun("CAUGHT BY THE BROOM WAGON");
+        return;
+      }
+    }
     this.checkFinish();
     this.airStyle += !this.physics.isGrounded && this.physics.riderMode === "riding" ? Math.abs(input.lean) / 60 : 0;
     if (this.physics.isGrounded && this.physics.riderMode === "riding" && !this.hopCharging) this.hopCharge = 0;
@@ -353,10 +412,25 @@ export class Game {
 
   private updateCheckpoint(): void {
     const x = this.physics.riderX;
-    const next = this.course.checkpoints[this.checkpointIndex + 1];
+    const next = this.endlessMode
+      ? this.course.checkpoints.find((checkpoint) => checkpoint.x > this.lastCheckpoint.x + 0.001)
+      : this.course.checkpoints[this.checkpointIndex + 1];
     if (!next || x < next.x) return;
     this.checkpointIndex += 1;
     this.lastCheckpoint = next;
+    if (this.endlessMode && next.isSectorBoundary) {
+      this.endlessSectorsCleared += 1;
+      const bonus = clamp(
+        28 - Math.floor(this.getEndlessDistanceKm() / 1.5),
+        22,
+        28,
+      );
+      this.broomTimeRemaining += bonus;
+      this.showToast(
+        `SECTOR ${this.endlessSectorsCleared} CLEARED · +${bonus}s · ${next.label}`,
+      );
+      return;
+    }
     this.showToast(`CHECKPOINT ${String(next.id).padStart(2, "0")} · ${next.label}`);
   }
 
@@ -381,6 +455,7 @@ export class Game {
   }
 
   private checkFinish(): void {
+    if (this.endlessMode) return;
     if (this.physics.riderX < this.course.finishX || this.phase !== "racing") return;
     this.phase = "finished";
     this.showFinishFlash = true;
@@ -392,6 +467,10 @@ export class Game {
 
   private crash(reason: string): void {
     if (this.phase !== "racing") return;
+    if (this.endlessMode) {
+      this.endEndlessRun("CRASHED OUT");
+      return;
+    }
     this.phase = "crashed";
     this.physics.addCrashImpulse();
     this.ui.crashCopy.textContent = `${reason} Recover at the last checkpoint. The clock keeps running.`;
@@ -432,6 +511,7 @@ export class Game {
   private render(): void {
     const x = this.physics.riderX;
     const surface = this.course.surfaceAt(x);
+    const zone = this.course.zoneAt(x);
     const snapshot: GameSnapshot = {
       width: this.width,
       height: this.height,
@@ -442,12 +522,12 @@ export class Game {
       bike: this.physics.bikeState,
       elapsed: this.elapsed,
       penalty: this.penalty,
-      progress: clamp(x / this.course.finishX, 0, 1),
+      progress: this.endlessMode ? 0 : clamp(x / this.course.finishX, 0, 1),
       score: this.score,
       combo: this.combo,
       surface,
-      theme: this.course.theme,
-      weather: this.activeWeather,
+      theme: zone.themeId ?? this.course.theme,
+      weather: zone.weatherId ?? this.activeWeather,
       zones: this.course.zones,
       obstacles: this.course.obstacles,
       collectibles: this.course.collectibles,
@@ -458,6 +538,7 @@ export class Game {
       vaulting: this.vaultTimer > 0,
       speedPulse: Math.abs(this.physics.bikeState.speed),
       showFinishFlash: this.showFinishFlash,
+      endlessMode: this.endlessMode,
     };
     this.renderer.render(snapshot);
   }
@@ -465,6 +546,7 @@ export class Game {
   private updateHud(): void {
     const x = this.physics.riderX;
     const surface = this.course.surfaceAt(x);
+    const zone = this.course.zoneAt(x);
     const speed = this.physics.bikeState.speed;
     const speedKmh = gameSpeedToKmh(Math.abs(speed));
     const kmh = Math.max(0, Math.round(speedKmh));
@@ -473,8 +555,18 @@ export class Game {
       this.physics.riderMode === "riding" &&
       bogTerrain &&
       speedKmh < MUD_SAND_DISMOUNT_THRESHOLD_KMH;
-    const progress = clamp(x / this.course.finishX, 0, 1);
+    const progress = this.endlessMode ? 0 : clamp(x / this.course.finishX, 0, 1);
     this.ui.timer.textContent = formatTime(this.elapsed + this.penalty);
+    this.ui.courseProgress.hidden = this.endlessMode;
+    this.ui.endlessHud.hidden =
+      !this.endlessMode ||
+      !["countdown", "racing", "paused"].includes(this.phase);
+    if (this.endlessMode) {
+      this.ui.endlessDistance.textContent = `${this.getEndlessDistanceKm().toFixed(2)} km`;
+      this.ui.endlessBroom.textContent = `BROOM ${this.broomTimeRemaining.toFixed(1)}s`;
+      this.ui.endlessHud.classList.toggle("endless-broom-low", this.broomTimeRemaining <= 8);
+      this.ui.courseLabel.textContent = `ENDLESS · ${zone.biomeName ?? "CROSS TOUR"}`;
+    }
     this.ui.speed.textContent = String(kmh).padStart(2, "0");
     this.ui.speedFill.style.width =
       `${clamp(kmh / PHYSICS_CONFIG.bike.maxDownhillSpeedKmh, 0, 1) * 100}%`;
@@ -506,7 +598,7 @@ export class Game {
     this.ui.staminaCard.classList.toggle("stamina-bogged", bogged);
     this.ui.state.textContent = this.physics.riderMode === "riding" ? "ON BIKE" : "CARRYING BIKE";
     this.ui.surface.textContent = surface.label;
-    const weather = getWeather(this.activeWeather);
+    const weather = getWeather(zone.weatherId ?? this.activeWeather);
     this.ui.weatherValue.textContent = `${weather.icon} ${weather.name.toUpperCase()}`;
     this.ui.weatherValue.setAttribute(
       "aria-label",
@@ -527,13 +619,23 @@ export class Game {
     this.ui.combo.textContent = this.combo > 1 ? `${this.combo}× LINE STREAK` : "";
     this.ui.progress.style.width = `${progress * 100}%`;
     this.ui.marker.style.left = `${progress * 100}%`;
-    this.ui.checkpoint.textContent = this.lastCheckpoint.id === 1 ? "START SECTION" : `CHECKPOINT ${String(this.lastCheckpoint.id).padStart(2, "0")}`;
+    this.ui.checkpoint.textContent = this.endlessMode
+      ? `SECTOR ${String(this.endlessSectorsCleared + 1).padStart(2, "0")}`
+      : this.lastCheckpoint.id === 1
+        ? "START SECTION"
+        : `CHECKPOINT ${String(this.lastCheckpoint.id).padStart(2, "0")}`;
     this.ui.penalty.textContent = this.penalty > 0 ? `+${this.penalty}.0` : "";
     const best = this.getBestTime();
     this.ui.split.textContent = `BEST ${best === null ? "—:—" : formatTime(best, false)}`;
-    this.ui.pauseButton.disabled = this.phase === "home" || this.phase === "finished";
-    const zone = this.course.zoneAt(x);
-    this.ui.status.textContent = this.phase === "home" ? "READY AT THE LINE" : `${zone.label} · ${Math.round(progress * 100)}%`;
+    this.ui.pauseButton.disabled =
+      this.phase === "home" ||
+      this.phase === "finished" ||
+      this.phase === "endless_summary";
+    this.ui.status.textContent = this.phase === "home"
+      ? "READY AT THE LINE"
+      : this.endlessMode
+        ? `${zone.biomeName ?? zone.label} · ${this.getEndlessDistanceKm().toFixed(2)} KM`
+        : `${zone.label} · ${Math.round(progress * 100)}%`;
   }
 
   private updateFinishScreen(): void {
@@ -547,9 +649,63 @@ export class Game {
         : "A clean run. There's always a faster line.";
   }
 
+  private loadEndlessProgress(): void {
+    this.bestEndlessKm = this.readNonNegativeStoredNumber(ENDLESS_BEST_DISTANCE_KEY);
+    this.totalCoins = this.readNonNegativeStoredNumber(CROSS_COINS_KEY);
+  }
+
+  private readNonNegativeStoredNumber(key: string): number {
+    try {
+      const stored = window.localStorage.getItem(key);
+      if (stored === null) return 0;
+      const value = Number(stored);
+      if (Number.isFinite(value) && value >= 0) return value;
+      console.warn(`Stored value for "${key}" is invalid; using zero.`);
+    } catch (error) {
+      console.error(`Could not read "${key}" from local storage.`, error);
+    }
+    return 0;
+  }
+
+  private updateEndlessMenuStats(): void {
+    this.ui.endlessBestDistance.textContent = `${this.bestEndlessKm.toFixed(2)} km`;
+    this.ui.coinBalance.textContent = String(this.totalCoins);
+  }
+
+  private getEndlessDistanceKm(): number {
+    return Math.max(0, (this.physics.riderX - this.endlessStartX) / PIXELS_PER_KILOMETER);
+  }
+
+  private endEndlessRun(cause: "CRASHED OUT" | "CAUGHT BY THE BROOM WAGON"): void {
+    if (!this.endlessMode || this.phase !== "racing") return;
+    const distanceKm = this.getEndlessDistanceKm();
+    const newBest = distanceKm > this.bestEndlessKm;
+    if (newBest) this.bestEndlessKm = distanceKm;
+
+    const coinsEarned = Math.floor(distanceKm * 10) * 10 + this.endlessSectorsCleared * 25;
+    this.totalCoins += coinsEarned;
+    try {
+      window.localStorage.setItem(ENDLESS_BEST_DISTANCE_KEY, String(this.bestEndlessKm));
+      window.localStorage.setItem(CROSS_COINS_KEY, String(this.totalCoins));
+    } catch (error) {
+      console.error("Could not save Endless Cross Tour results to local storage.", error);
+    }
+
+    this.ui.endlessSummaryDistance.textContent = `${distanceKm.toFixed(2)} km`;
+    this.ui.endlessSummarySectors.textContent = String(this.endlessSectorsCleared);
+    this.ui.endlessSummaryCause.textContent = cause;
+    this.ui.endlessSummaryCoins.textContent = String(coinsEarned);
+    this.ui.endlessNewBest.hidden = !newBest;
+    this.phase = "endless_summary";
+    this.updateEndlessMenuStats();
+    this.setOverlayVisibility();
+    this.showToast("");
+    this.updateHud();
+  }
+
   private bindUi(): void {
     required<HTMLButtonElement>("#resume-button").addEventListener("click", () => this.resume());
-    required<HTMLButtonElement>("#restart-button").addEventListener("click", () => this.beginRace());
+    required<HTMLButtonElement>("#restart-button").addEventListener("click", () => this.restartCurrentRun());
     required<HTMLButtonElement>("#crash-restart-button").addEventListener("click", () => this.beginRace());
     required<HTMLButtonElement>("#recover-button").addEventListener("click", () => this.recover());
     required<HTMLButtonElement>("#again-button").addEventListener("click", () => this.beginRace());
@@ -586,8 +742,11 @@ export class Game {
     this.ui.pauseButton.addEventListener("click", () => this.pause());
     window.addEventListener("keydown", (event) => {
       if (event.code === "KeyR" && this.phase === "crashed") this.recover();
-      if (event.code === "KeyR" && (this.phase === "racing" || this.phase === "paused")) this.beginRace();
+      if (event.code === "KeyR" && (this.phase === "racing" || this.phase === "paused")) this.restartCurrentRun();
     });
+    required<HTMLButtonElement>("#start-endless-button").addEventListener("click", () => this.startEndless());
+    required<HTMLButtonElement>("#endless-play-again").addEventListener("click", () => this.startEndless());
+    required<HTMLButtonElement>("#endless-back-menu").addEventListener("click", () => this.returnToMenu());
   }
 
   private openCustomization(): void {
@@ -897,6 +1056,8 @@ export class Game {
   }
 
   private selectCourse(course: CourseDefinition): void {
+    this.endlessMode = false;
+    this.endlessGenerator = null;
     this.selectedCourse = course;
     this.activeWeather = this.resolveWeather(course);
     this.rider = new Rider();
@@ -907,9 +1068,67 @@ export class Game {
     this.beginRace();
   }
 
+  private startEndless(): void {
+    const generator = new EndlessGenerator();
+    const sector = generator.createStartingSector();
+    this.endlessMode = true;
+    this.endlessGenerator = generator;
+    this.activeWeather = sector.weather;
+    this.rider = new Rider();
+    this.course = new CourseBuilder(
+      {
+        name: "Endless Cross Tour",
+        theme: sector.theme,
+        biomeName: sector.biomeName,
+        sectorIndex: sector.index,
+        startX: 0,
+        startY: 540,
+        segments: sector.segments,
+        checkpoints: [{ id: 0, distance: 0, label: "START" }],
+      },
+      sector.weather,
+    );
+    this.physics = new Bike(this.course, this.rider);
+    this.lastCheckpoint = this.course.checkpoints[0]!;
+    this.endlessStartX = 150;
+    this.broomTimeRemaining = INITIAL_BROOM_TIME_SECONDS;
+    this.endlessSectorsCleared = 0;
+    this.showFinishFlash = false;
+    this.updateCourseLabel();
+    this.beginRace();
+  }
+
+  private restartCurrentRun(): void {
+    if (this.endlessMode) this.startEndless();
+    else this.beginRace();
+  }
+
+  private returnToMenu(): void {
+    this.endlessMode = false;
+    this.endlessGenerator = null;
+    this.activeWeather = this.resolveWeather(this.selectedCourse);
+    this.rider = new Rider();
+    this.course = new CourseBuilder(this.selectedCourse.blueprint, this.activeWeather);
+    this.physics = new Bike(this.course, this.rider);
+    this.lastCheckpoint = this.course.checkpoints[0]!;
+    this.phase = "home";
+    this.elapsed = 0;
+    this.countdown = 0;
+    this.ui.countdown.textContent = "";
+    this.cameraX = 0;
+    this.renderCourseCards();
+    this.updateCourseLabel();
+    this.setOverlayVisibility();
+    this.updateHud();
+  }
+
   private updateCourseLabel(): void {
-    this.ui.courseLabel.textContent =
-      `${THEME_LABELS[this.selectedCourse.theme]} · ${this.selectedCourse.name.toUpperCase()}`;
+    if (this.endlessMode) {
+      const zone = this.course.zoneAt(this.physics.riderX);
+      this.ui.courseLabel.textContent = `ENDLESS · ${zone.biomeName ?? "CROSS TOUR"}`;
+      return;
+    }
+    this.ui.courseLabel.textContent = `${THEME_LABELS[this.selectedCourse.theme]} · ${this.selectedCourse.name.toUpperCase()}`;
   }
 
   private resolveWeather(course: CourseDefinition): WeatherId {
@@ -965,6 +1184,10 @@ export class Game {
 
   private changeCourse(): void {
     if (this.phase !== "paused" && this.phase !== "finished") return;
+    if (this.endlessMode) {
+      this.returnToMenu();
+      return;
+    }
     this.phase = "home";
     this.countdown = 0;
     this.ui.countdown.textContent = "";
@@ -997,6 +1220,7 @@ export class Game {
     this.ui.pause.classList.toggle("hidden", this.phase !== "paused");
     this.ui.crash.classList.toggle("hidden", this.phase !== "crashed");
     this.ui.finish.classList.toggle("hidden", this.phase !== "finished");
+    this.ui.endlessSummary.classList.toggle("hidden", this.phase !== "endless_summary");
     this.canvas.classList.toggle("game-active", this.phase === "racing" || this.phase === "countdown");
   }
 

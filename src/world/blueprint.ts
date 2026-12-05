@@ -1,5 +1,4 @@
-import type { CourseObstacle, SurfaceId } from "../game/types";
-import type { RaceThemeId } from "../game/types";
+import type { CourseObstacle, RaceThemeId, SurfaceId, WeatherId } from "../game/types";
 import type { RelativeTerrainPoint } from "./props/types";
 
 interface IdentifiedBlueprintSegment {
@@ -20,10 +19,20 @@ export type CourseBlueprintSegment =
 export interface CourseBlueprint {
   name: string;
   theme: RaceThemeId;
+  biomeName?: string;
+  sectorIndex?: number;
   startX: number;
   startY: number;
   segments: CourseBlueprintSegment[];
   checkpoints?: Array<{ id: number; distance: number; label: string }>;
   collectibles?: Array<{ id: string; distance: number; heightAboveCourse: number }>;
   obstacles?: Array<Omit<CourseObstacle, "x" | "cleared"> & { distance: number }>;
+}
+
+export interface EndlessSector {
+  index: number;
+  biomeName: string;
+  theme: RaceThemeId;
+  weather: WeatherId;
+  segments: CourseBlueprintSegment[];
 }

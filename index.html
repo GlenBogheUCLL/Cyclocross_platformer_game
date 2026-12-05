@@ -66,9 +66,14 @@
           <strong id="score-value">00000</strong>
           <span id="combo-value" class="combo-value"></span>
         </div>
+        <div id="endless-hud" class="hud-card endless-hud-card" hidden>
+          <span class="hud-label">ENDLESS DISTANCE</span>
+          <strong id="endless-distance-value">0.00 km</strong>
+          <span id="endless-broom-value">BROOM 30.0s</span>
+        </div>
       </section>
 
-      <div class="course-progress" aria-label="Course progress">
+      <div id="course-progress" class="course-progress" aria-label="Course progress">
         <div class="progress-labels"><span>START</span><span id="checkpoint-label">CHECKPOINT 01</span><span>FINISH</span></div>
         <div class="progress-track"><span id="progress-fill"></span><i id="progress-marker"></i></div>
       </div>
@@ -97,6 +102,17 @@
           <button id="customize-rider-button" class="customize-rider-button" type="button">
             CUSTOMIZE <span aria-hidden="true">↗</span>
           </button>
+          <button id="start-endless-button" class="endless-mode-card" type="button">
+            <span class="endless-card-heading">
+              <span>ENDLESS CROSS TOUR</span>
+              <strong>BEST <span id="endless-best-km">0.00 km</span></strong>
+            </span>
+            <span class="endless-card-copy">Cross changing biomes, beat the broom wagon, and set a distance record.</span>
+            <span class="endless-card-footer">
+              <span>PROCEDURAL SECTORS · NO FINISH LINE</span>
+              <strong><span id="coin-balance">0</span> CROSS COINS</strong>
+            </span>
+          </button>
           <div id="course-list" class="course-grid" aria-label="Available courses"></div>
           <p class="micro-copy">PERSONAL RECORDS ARE SAVED SEPARATELY FOR EACH COURSE AND WEATHER</p>
         </div>
@@ -104,6 +120,24 @@
           <span class="aside-index">FIELD NOTES / 001</span>
           <span class="aside-copy">THE COURSE DOESN'T CARE<br />HOW MUCH YOU LIKE YOUR BIKE.</span>
           <span class="aside-coordinate">45°31' N&nbsp; 73°34' W</span>
+        </div>
+      </section>
+
+      <section id="endless-summary-overlay" class="overlay hidden" aria-labelledby="endless-summary-title">
+        <div class="overlay-panel endless-summary-panel">
+          <div class="eyebrow"><span class="eyebrow-line"></span> ENDLESS CROSS TOUR</div>
+          <h2 id="endless-summary-title">THE TOUR<br /><em>IS OVER.</em></h2>
+          <div class="endless-summary-stats">
+            <div><span>DISTANCE REACHED</span><strong id="endless-summary-distance">0.00 km</strong></div>
+            <div><span>SECTORS CLEARED</span><strong id="endless-summary-sectors">0</strong></div>
+            <div><span>CAUSE OF ELIMINATION</span><strong id="endless-summary-cause">—</strong></div>
+            <div><span>CROSS COINS EARNED</span><strong id="endless-summary-coins">0</strong></div>
+          </div>
+          <span id="endless-new-best" class="endless-new-best" hidden>NEW BEST DISTANCE</span>
+          <button id="endless-play-again" class="primary-button" type="button">
+            <span>PLAY AGAIN</span><span class="button-arrow">↗</span>
+          </button>
+          <button id="endless-back-menu" class="text-button" type="button">BACK TO MENU</button>
         </div>
       </section>
 

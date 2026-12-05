@@ -515,9 +515,9 @@ export class Renderer {
     const { width, cameraX } = game;
     const left = cameraX - 250;
     const right = cameraX + width + 250;
-    const palette = getTheme(game.theme).surfaceColors;
-    const weather = getWeather(game.weather).visual;
-    const tintedSurface = (surfaceId: keyof typeof palette) => {
+    const tintedSurface = (zone: TerrainZone, surfaceId: keyof ReturnType<typeof getTheme>["surfaceColors"]) => {
+      const palette = getTheme(zone.themeId ?? game.theme).surfaceColors;
+      const weather = getWeather(zone.weatherId ?? game.weather).visual;
       const surface = palette[surfaceId];
       return {
         color: mixHexColors(surface.color, weather.surfaceColorTints[surfaceId], weather.surfaceTintStrength),
@@ -526,13 +526,13 @@ export class Renderer {
     };
     for (const zone of game.zones) {
       if (zone.end < left || zone.start > right) continue;
-      const surface = tintedSurface(zone.surface);
+      const surface = tintedSurface(zone, zone.surface);
       const gradient = ctx.createLinearGradient(0, zone.points[0]!.y, 0, this.height + 600);
       gradient.addColorStop(0, surface.color);
       gradient.addColorStop(0.12, this.shade(surface.color, -18));
       gradient.addColorStop(1, this.shade(surface.color, -44));
       if (zone.underlay) {
-        const underlaySurface = tintedSurface(zone.underlay.surface);
+        const underlaySurface = tintedSurface(zone, zone.underlay.surface);
         const underlayGradient = ctx.createLinearGradient(0, zone.underlay.points[0]!.y, 0, this.height + 600);
         underlayGradient.addColorStop(0, underlaySurface.color);
         underlayGradient.addColorStop(0.12, this.shade(underlaySurface.color, -18));
@@ -705,7 +705,20 @@ export class Renderer {
     const ctx = this.context;
     for (const checkpoint of game.checkpoints) {
       if (checkpoint.x < game.cameraX - 100 || checkpoint.x > game.cameraX + game.width + 100) continue;
-      const y = this.zoneHeight(game.zones.find((zone) => checkpoint.x >= zone.start && checkpoint.x <= zone.end)!, checkpoint.x);
+      const zone = game.zones.find((item) => checkpoint.x >= item.start && checkpoint.x <= item.end);
+      if (!zone) continue;
+      const y = this.zoneHeight(zone, checkpoint.x);
+      if (checkpoint.isSectorBoundary) {
+        this.drawSectorArch(
+          ctx,
+          checkpoint.x,
+          y,
+          checkpoint.id,
+          checkpoint.biomeName ?? checkpoint.label,
+          getWeather(checkpoint.weatherId ?? game.weather).name,
+        );
+        continue;
+      }
       ctx.strokeStyle = checkpoint.id <= game.lastCheckpoint.id ? "rgba(240,222,174,.85)" : "rgba(240,222,174,.4)";
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -723,6 +736,35 @@ export class Renderer {
       ctx.font = "700 9px 'DM Mono', monospace";
       ctx.fillText(String(checkpoint.id).padStart(2, "0"), checkpoint.x + 9, y - 78);
     }
+  }
+
+  private drawSectorArch(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    sector: number,
+    biome: string,
+    weather: string,
+  ): void {
+    ctx.save();
+    ctx.strokeStyle = "rgba(30,43,35,.82)";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(x - 118, y);
+    ctx.lineTo(x - 118, y - 126);
+    ctx.lineTo(x + 118, y - 126);
+    ctx.lineTo(x + 118, y);
+    ctx.stroke();
+    ctx.fillStyle = "#d77b56";
+    ctx.fillRect(x - 112, y - 145, 224, 40);
+    ctx.fillStyle = "#fff0d3";
+    ctx.textAlign = "center";
+    ctx.font = "700 10px 'DM Mono', monospace";
+    ctx.fillText(`SECTOR ${String(sector).padStart(2, "0")} · ${biome}`, x, y - 128, 210);
+    ctx.font = "500 8px 'DM Mono', monospace";
+    ctx.fillText(weather.toUpperCase(), x, y - 113);
+    ctx.textAlign = "start";
+    ctx.restore();
   }
 
   private drawCollectibles(game: GameSnapshot): void {
@@ -794,8 +836,11 @@ export class Renderer {
 
   private drawStartAndFinish(game: GameSnapshot): void {
     const ctx = this.context;
-    const startY = this.zoneHeight(game.zones[0]!, 170);
-    this.drawGate(ctx, 170, startY, "START", "#e7d89e");
+    if (game.cameraX < 300) {
+      const startZone = game.zones.find((zone) => 170 >= zone.start && 170 <= zone.end);
+      if (startZone) this.drawGate(ctx, 170, this.zoneHeight(startZone, 170), "START", "#e7d89e");
+    }
+    if (game.endlessMode) return;
     const finishZone = game.zones[game.zones.length - 1]!;
     const finishY = this.zoneHeight(finishZone, game.finishX);
     this.drawGate(ctx, game.finishX, finishY, "FINISH", "#fff1cf");

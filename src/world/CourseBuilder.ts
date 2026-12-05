@@ -21,7 +21,7 @@ import { Planks } from "./props/Planks";
 import { SandPit } from "./props/SandPit";
 import { SlopeSegment } from "./props/ProfileSegment";
 import { Stairs } from "./props/Stairs";
-import type { CourseBlueprint, CourseBlueprintSegment } from "./blueprint";
+import type { CourseBlueprint, CourseBlueprintSegment, EndlessSector } from "./blueprint";
 
 const SURFACE_LABELS: Record<SurfaceId, string> = {
   hardpack: "HARDPACK",
@@ -42,12 +42,10 @@ export class CourseBuilder {
   readonly obstacles: CourseObstacle[] = [];
   readonly checkpoints: Checkpoint[];
   readonly collectibles: Collectible[];
-  readonly finishX: number;
-  readonly endY: number;
   readonly elevationDelta: number;
   readonly theme: RaceThemeId;
   readonly name: string;
-  private readonly groundBodies: MatterBody[] = [];
+  private readonly groundBodies = new Map<TerrainZone, MatterBody[]>();
 
   constructor(readonly blueprint: CourseBlueprint, readonly weather: WeatherId = "DAMP") {
     this.name = blueprint.name;
@@ -57,14 +55,19 @@ export class CourseBuilder {
 
     for (const segment of blueprint.segments) {
       const result = this.buildSegment(currentX, currentY, segment);
+      this.setZoneBiome(
+        result.segments,
+        this.theme,
+        this.weather,
+        blueprint.biomeName,
+        blueprint.sectorIndex,
+      );
       this.zones.push(...result.segments);
       this.obstacles.push(...result.obstacles);
       currentX = result.endX;
       currentY = result.endY;
     }
 
-    this.finishX = currentX;
-    this.endY = currentY;
     this.elevationDelta = currentY - blueprint.startY;
     this.checkpoints = (blueprint.checkpoints ?? []).map((checkpoint) => ({
       id: checkpoint.id,
@@ -98,41 +101,85 @@ export class CourseBuilder {
     this.validateSeams();
   }
 
+  get finishX(): number {
+    return this.zones[this.zones.length - 1]!.end;
+  }
+
+  get endY(): number {
+    const lastZone = this.zones[this.zones.length - 1]!;
+    return lastZone.points[lastZone.points.length - 1]!.y;
+  }
+
   build(engine: Engine): void {
     for (const zone of this.zones) {
-      const surface = this.surfaceAt((zone.start + zone.end) / 2);
-      for (let index = 0; index < zone.points.length - 1; index += 1) {
-        const from = zone.points[index];
-        const to = zone.points[index + 1];
-        if (!from || !to) continue;
-
-        const dx = to.x - from.x;
-        const dy = to.y - from.y;
-        const length = Math.hypot(dx, dy);
-        const angle = Math.atan2(dy, dx);
-        const normalX = -Math.sin(angle);
-        const normalY = Math.cos(angle);
-        const thickness = PHYSICS_CONFIG.world.courseDepth;
-        const body = Bodies.rectangle(
-          (from.x + to.x) / 2 + normalX * thickness / 2,
-          (from.y + to.y) / 2 + normalY * thickness / 2,
-          length + 4,
-          thickness,
-          {
-            isStatic: true,
-            angle,
-            friction: surface.grip,
-            frictionStatic: Math.min(
-              PHYSICS_CONFIG.bike.maximumFriction,
-              surface.grip + PHYSICS_CONFIG.bike.frictionStaticBonus,
-            ),
-            label: `terrain:${zone.id}`,
-          },
-        );
-        this.groundBodies.push(body);
-      }
+      this.buildTerrainZone(engine, zone);
     }
-    Composite.add(engine.world, this.groundBodies);
+  }
+
+  appendEndlessSector(sector: EndlessSector, engine: Engine): void {
+    const startX = this.finishX;
+    const startY = this.endY;
+    const previous = this.zones[this.zones.length - 1];
+    const firstAddedIndex = this.zones.length;
+    const checkpointWeather = getWeather(sector.weather);
+    this.checkpoints.push({
+      id: sector.index,
+      x: startX,
+      label: `${sector.biomeName} · ${checkpointWeather.name.toUpperCase()}`,
+      isSectorBoundary: true,
+      biomeName: sector.biomeName,
+      themeId: sector.theme,
+      weatherId: sector.weather,
+    });
+
+    let currentX = startX;
+    let currentY = startY;
+    for (const segment of sector.segments) {
+      const result = this.buildSegment(currentX, currentY, segment);
+      this.setZoneBiome(result.segments, sector.theme, sector.weather, sector.biomeName, sector.index);
+      this.zones.push(...result.segments);
+      this.obstacles.push(...result.obstacles);
+      for (const zone of result.segments) this.buildTerrainZone(engine, zone);
+      currentX = result.endX;
+      currentY = result.endY;
+    }
+
+    const first = this.zones[firstAddedIndex];
+    if (
+      previous &&
+      first &&
+      (Math.abs(previous.end - first.start) > 0.001 ||
+        Math.abs(previous.points[previous.points.length - 1]!.y - first.points[0]!.y) > 0.001)
+    ) {
+      throw new Error(`Endless sector ${sector.index} does not connect to the previous sector.`);
+    }
+    if (Math.abs(currentY - startY) > MAX_FINISH_ELEVATION_DRIFT) {
+      throw new Error(`Endless sector ${sector.index} ends at an unbalanced elevation.`);
+    }
+  }
+
+  recycleBefore(x: number, engine: Engine): void {
+    let removeCount = 0;
+    while (
+      removeCount < this.zones.length - 1 &&
+      this.zones[removeCount]!.end < x
+    ) {
+      const zone = this.zones[removeCount]!;
+      const bodies = this.groundBodies.get(zone);
+      if (bodies) {
+        for (const body of bodies) Composite.remove(engine.world, body, true);
+        this.groundBodies.delete(zone);
+      }
+      removeCount += 1;
+    }
+    if (removeCount === 0) return;
+    this.zones.splice(0, removeCount);
+    const remainingObstacles = this.obstacles.filter((obstacle) => obstacle.x >= x);
+    this.obstacles.splice(0, this.obstacles.length, ...remainingObstacles);
+    const remainingCollectibles = this.collectibles.filter((collectible) => collectible.x >= x);
+    this.collectibles.splice(0, this.collectibles.length, ...remainingCollectibles);
+    const remainingCheckpoints = this.checkpoints.filter((checkpoint) => checkpoint.x >= x);
+    this.checkpoints.splice(0, this.checkpoints.length, ...remainingCheckpoints);
   }
 
   reset(): void {
@@ -146,8 +193,8 @@ export class CourseBuilder {
 
   surfaceAt(x: number): SurfaceDefinition {
     const zone = this.zoneAt(x);
-    const theme = getTheme(this.theme);
-    const weather = getWeather(this.weather);
+    const theme = getTheme(zone.themeId ?? this.theme);
+    const weather = getWeather(zone.weatherId ?? this.weather);
     const surfacePhysics = SURFACE_PHYSICS[zone.surface];
     const colors = theme.surfaceColors[zone.surface];
     const weatherModifier = weather.modifiers[zone.surface];
@@ -239,6 +286,60 @@ export class CourseBuilder {
       case "flyover":
         return Flyover(startX, startY, segment);
     }
+  }
+
+  private setZoneBiome(
+    zones: TerrainZone[],
+    themeId: RaceThemeId,
+    weatherId: WeatherId,
+    biomeName?: string,
+    sectorIndex?: number,
+  ): void {
+    for (const zone of zones) {
+      zone.themeId = themeId;
+      zone.weatherId = weatherId;
+      if (biomeName !== undefined) zone.biomeName = biomeName;
+      if (sectorIndex !== undefined) zone.sectorIndex = sectorIndex;
+    }
+  }
+
+  private buildTerrainZone(engine: Engine, zone: TerrainZone): void {
+    if (this.groundBodies.has(zone)) return;
+    const surface = this.surfaceAt((zone.start + zone.end) / 2);
+    const bodies: MatterBody[] = [];
+    for (let index = 0; index < zone.points.length - 1; index += 1) {
+      const from = zone.points[index];
+      const to = zone.points[index + 1];
+      if (!from || !to) continue;
+
+      const dx = to.x - from.x;
+      const dy = to.y - from.y;
+      const length = Math.hypot(dx, dy);
+      const angle = Math.atan2(dy, dx);
+      const normalX = -Math.sin(angle);
+      const normalY = Math.cos(angle);
+      const thickness = PHYSICS_CONFIG.world.courseDepth;
+      bodies.push(
+        Bodies.rectangle(
+          (from.x + to.x) / 2 + normalX * thickness / 2,
+          (from.y + to.y) / 2 + normalY * thickness / 2,
+          length + 4,
+          thickness,
+          {
+            isStatic: true,
+            angle,
+            friction: surface.grip,
+            frictionStatic: Math.min(
+              PHYSICS_CONFIG.bike.maximumFriction,
+              surface.grip + PHYSICS_CONFIG.bike.frictionStaticBonus,
+            ),
+            label: `terrain:${zone.id}`,
+          },
+        ),
+      );
+    }
+    this.groundBodies.set(zone, bodies);
+    Composite.add(engine.world, bodies);
   }
 
   private validateSeams(): void {
