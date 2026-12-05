@@ -1,21 +1,115 @@
 import type { Body } from "matter-js";
+import {
+  DEFAULT_RIDER_CUSTOMIZATION,
+  GLASSES_COLORS,
+  HELMET_COLORS,
+  PANTS_COLORS,
+  getColorOption,
+  getJerseyStyle,
+  type JerseyStyle,
+  type RiderCustomization,
+} from "../config/customizationConfig";
 import { getTheme } from "../config/themeConfig";
 import { getWeather, mixHexColors } from "../config/weatherConfig";
 import type { GameSnapshot, TerrainPoint, TerrainZone } from "./types";
 
 const TWO_PI = Math.PI * 2;
 const RUNNER_VISUAL_SCALE = 0.9;
-const RIDER_JERSEY = "#c46e4a";
-const RIDER_SHORTS = "#293b35";
-const RIDER_PANTS = "#3b4740";
 const RIDER_SKIN = "#e4d3a1";
-const RIDER_HELMET = "#b96444";
+
+type RiderPreviewMode = "bike" | "running";
+
+function drawJerseySegment(
+  ctx: CanvasRenderingContext2D,
+  start: { x: number; y: number },
+  end: { x: number; y: number },
+  jersey: JerseyStyle,
+  width: number,
+): void {
+  const length = Math.hypot(end.x - start.x, end.y - start.y);
+  if (length === 0) return;
+
+  ctx.save();
+  ctx.translate(start.x, start.y);
+  ctx.rotate(Math.atan2(end.y - start.y, end.x - start.x) - Math.PI / 2);
+  const halfWidth = width / 2;
+  ctx.beginPath();
+  ctx.moveTo(-halfWidth, -1);
+  ctx.lineTo(halfWidth, -1);
+  ctx.lineTo(halfWidth, length + 1);
+  ctx.lineTo(-halfWidth, length + 1);
+  ctx.closePath();
+  ctx.fillStyle = jersey.baseColor;
+  ctx.fill();
+  ctx.save();
+  ctx.clip();
+  for (const stripe of jersey.stripes) {
+    ctx.fillStyle = stripe.color;
+    ctx.fillRect(-halfWidth - 1, stripe.top * length, width + 2, stripe.height * length);
+  }
+  if (jersey.emblem?.type === "cross") {
+    ctx.fillStyle = jersey.emblem.color;
+    ctx.fillRect(-width * 0.12, length * 0.38, width * 0.24, length * 0.24);
+    ctx.fillRect(-width * 0.32, length * 0.46, width * 0.64, length * 0.08);
+  }
+  ctx.restore();
+  ctx.restore();
+}
+
+function drawRunningJersey(
+  ctx: CanvasRenderingContext2D,
+  y: number,
+  jersey: JerseyStyle,
+): void {
+  ctx.beginPath();
+  ctx.moveTo(-8, y - 14);
+  ctx.quadraticCurveTo(-11, y - 25, -8, y - 52);
+  ctx.lineTo(7, y - 52);
+  ctx.quadraticCurveTo(11, y - 27, 9, y - 14);
+  ctx.closePath();
+  ctx.fillStyle = jersey.baseColor;
+  ctx.fill();
+  ctx.save();
+  ctx.clip();
+  for (const stripe of jersey.stripes) {
+    ctx.fillStyle = stripe.color;
+    ctx.fillRect(-14, y - 52 + stripe.top * 38, 28, stripe.height * 38);
+  }
+  if (jersey.emblem?.type === "cross") {
+    ctx.fillStyle = jersey.emblem.color;
+    ctx.fillRect(-2, y - 38, 4, 17);
+    ctx.fillRect(-6, y - 32, 12, 4);
+  }
+  ctx.restore();
+}
+
+function drawHelmetAndGlasses(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  helmetColor: string,
+  glassesColor: string,
+): void {
+  ctx.fillStyle = RIDER_SKIN;
+  ctx.beginPath();
+  ctx.arc(x, y, 8, 0, TWO_PI);
+  ctx.fill();
+  ctx.fillStyle = helmetColor;
+  ctx.beginPath();
+  ctx.ellipse(x, y - 3, 8, 5, -0.08, Math.PI, TWO_PI);
+  ctx.fill();
+  ctx.fillRect(x - 6, y - 7, 14, 3);
+  ctx.fillStyle = glassesColor;
+  ctx.fillRect(x + 2, y - 1, 8, 3);
+  ctx.fillRect(x + 1, y - 2, 2, 1);
+}
 
 export class Renderer {
   private readonly context: CanvasRenderingContext2D;
   private dpr = 1;
   private width = 0;
   private height = 0;
+  private customization: RiderCustomization = { ...DEFAULT_RIDER_CUSTOMIZATION };
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const context = canvas.getContext("2d", { alpha: false });
@@ -46,6 +140,179 @@ export class Renderer {
     this.drawSpeedEffects(game);
     this.drawWeatherParticles(game);
     this.drawGrain();
+  }
+
+  setCustomization(customization: RiderCustomization): void {
+    this.customization = { ...customization };
+  }
+
+  renderCustomizationPreview(
+    canvas: HTMLCanvasElement,
+    customization: RiderCustomization,
+    mode: RiderPreviewMode,
+  ): void {
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Unable to create the rider preview canvas context.");
+    const bounds = canvas.getBoundingClientRect();
+    const width = Math.max(1, bounds.width || canvas.width);
+    const height = Math.max(1, bounds.height || canvas.height);
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const background = ctx.createLinearGradient(0, 0, 0, height);
+    background.addColorStop(0, "#dbe0ce");
+    background.addColorStop(1, "#9eac99");
+    ctx.fillStyle = background;
+    ctx.fillRect(0, 0, width, height);
+    ctx.fillStyle = "rgba(35, 53, 43, 0.12)";
+    ctx.fillRect(0, height * 0.78, width, height * 0.22);
+
+    const jersey = getJerseyStyle(customization.jersey);
+    const pants = getColorOption(PANTS_COLORS, customization.pants).color;
+    const helmet = getColorOption(HELMET_COLORS, customization.helmet).color;
+    const glasses = getColorOption(GLASSES_COLORS, customization.glasses).color;
+    ctx.save();
+    ctx.translate(width * 0.5, height * 0.78);
+    if (mode === "bike") {
+      this.drawPreviewBike(ctx, jersey, pants, helmet, glasses);
+    } else {
+      this.drawPreviewRunner(ctx, jersey, pants, helmet, glasses);
+    }
+    ctx.restore();
+  }
+
+  private drawPreviewBike(
+    ctx: CanvasRenderingContext2D,
+    jersey: JerseyStyle,
+    pants: string,
+    helmet: string,
+    glasses: string,
+  ): void {
+    ctx.strokeStyle = "#253731";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(-92, -4, 33, 0, TWO_PI);
+    ctx.arc(92, -4, 33, 0, TWO_PI);
+    ctx.stroke();
+    ctx.strokeStyle = "#d4d0b1";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(-92, -4, 27, 0, TWO_PI);
+    ctx.arc(92, -4, 27, 0, TWO_PI);
+    ctx.stroke();
+
+    const rear = { x: -92, y: -4 };
+    const front = { x: 92, y: -4 };
+    const crank = { x: 0, y: -4 };
+    const seat = { x: -31, y: -50 };
+    const handle = { x: 48, y: -57 };
+    ctx.strokeStyle = "#e3d39e";
+    ctx.lineWidth = 6;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(rear.x, rear.y);
+    ctx.lineTo(seat.x, seat.y);
+    ctx.lineTo(crank.x, crank.y);
+    ctx.lineTo(rear.x, rear.y);
+    ctx.moveTo(seat.x, seat.y);
+    ctx.lineTo(handle.x, handle.y);
+    ctx.lineTo(crank.x, crank.y);
+    ctx.moveTo(handle.x, handle.y);
+    ctx.lineTo(front.x, front.y);
+    ctx.stroke();
+
+    const hip = { x: -28, y: -52 };
+    const shoulder = { x: 26, y: -110 };
+    drawJerseySegment(ctx, shoulder, hip, jersey, 20);
+    ctx.strokeStyle = jersey.baseColor;
+    ctx.lineWidth = 12;
+    ctx.beginPath();
+    ctx.moveTo(shoulder.x, shoulder.y);
+    ctx.lineTo(42, -75);
+    ctx.lineTo(handle.x, handle.y);
+    ctx.stroke();
+    ctx.fillStyle = pants;
+    ctx.fillRect(hip.x - 12, hip.y - 7, 24, 15);
+    ctx.strokeStyle = pants;
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.moveTo(hip.x, hip.y);
+    ctx.lineTo(-2, -25);
+    ctx.lineTo(crank.x, crank.y);
+    ctx.moveTo(hip.x - 2, hip.y + 2);
+    ctx.lineTo(-34, -22);
+    ctx.lineTo(crank.x - 5, crank.y + 2);
+    ctx.stroke();
+    drawHelmetAndGlasses(ctx, 40, -114, helmet, glasses);
+  }
+
+  private drawPreviewRunner(
+    ctx: CanvasRenderingContext2D,
+    jersey: JerseyStyle,
+    pants: string,
+    helmet: string,
+    glasses: string,
+  ): void {
+    ctx.strokeStyle = "#253731";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(27, -81, 24, 0, TWO_PI);
+    ctx.arc(129, -81, 24, 0, TWO_PI);
+    ctx.stroke();
+    ctx.strokeStyle = "#e3d39e";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(27, -81);
+    ctx.lineTo(63, -118);
+    ctx.lineTo(82, -81);
+    ctx.lineTo(27, -81);
+    ctx.moveTo(63, -118);
+    ctx.lineTo(114, -118);
+    ctx.lineTo(82, -81);
+    ctx.moveTo(114, -118);
+    ctx.lineTo(129, -81);
+    ctx.stroke();
+
+    const shoulder = { x: -45, y: -116 };
+    const hip = { x: -49, y: -66 };
+    drawJerseySegment(ctx, shoulder, hip, jersey, 27);
+    ctx.strokeStyle = jersey.baseColor;
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.moveTo(-44, -108);
+    ctx.lineTo(-19, -119);
+    ctx.lineTo(2, -133);
+    ctx.stroke();
+
+    ctx.fillStyle = pants;
+    ctx.beginPath();
+    ctx.moveTo(-61, -70);
+    ctx.lineTo(-38, -70);
+    ctx.lineTo(-33, -55);
+    ctx.lineTo(-52, -51);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = pants;
+    ctx.lineWidth = 11;
+    ctx.beginPath();
+    ctx.moveTo(-48, -54);
+    ctx.lineTo(-62, -27);
+    ctx.lineTo(-76, -2);
+    ctx.moveTo(-47, -54);
+    ctx.lineTo(-31, -27);
+    ctx.lineTo(-18, -2);
+    ctx.stroke();
+    ctx.strokeStyle = "#263832";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(-82, -1);
+    ctx.lineTo(-65, -1);
+    ctx.moveTo(-24, -1);
+    ctx.lineTo(-7, -1);
+    ctx.stroke();
+    drawHelmetAndGlasses(ctx, -43, -133, helmet, glasses);
   }
 
   private readonly resize = (): void => {
@@ -688,6 +955,10 @@ export class Renderer {
     weightShift: number,
   ): void {
     const ctx = this.context;
+    const jersey = getJerseyStyle(this.customization.jersey);
+    const shorts = getColorOption(PANTS_COLORS, this.customization.pants).color;
+    const helmetColor = getColorOption(HELMET_COLORS, this.customization.helmet).color;
+    const glasses = getColorOption(GLASSES_COLORS, this.customization.glasses).color;
     const speedLean = Math.max(-1, Math.min(1, chassis.velocity.x / 9)) * 3;
     const bodyShift = Math.max(-1, Math.min(1, weightShift)) * 9;
     const hip = {
@@ -698,7 +969,7 @@ export class Renderer {
       x: head.x - 7 + bodyShift * 0.65 + (sprinting ? 5 : 0),
       y: head.y - 30 - hopCharge * 3 - (sprinting ? 11 : 0),
     };
-    const helmet = { x: shoulder.x + 9, y: shoulder.y - 8 };
+    const helmetPosition = { x: shoulder.x + 9, y: shoulder.y - 8 };
     const pedalOffset = 9;
     const pedalNear = {
       x: crank.x + Math.cos(crankAngle) * pedalOffset,
@@ -720,13 +991,8 @@ export class Renderer {
     ctx.save();
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
-    ctx.strokeStyle = RIDER_JERSEY;
-    ctx.lineWidth = 8;
-    ctx.beginPath();
-    ctx.moveTo(hip.x, hip.y);
-    ctx.lineTo(shoulder.x, shoulder.y);
-    ctx.stroke();
-    ctx.fillStyle = RIDER_SHORTS;
+    drawJerseySegment(ctx, shoulder, hip, jersey, 9);
+    ctx.fillStyle = shorts;
     ctx.beginPath();
     ctx.moveTo(hip.x - 7, hip.y - 3);
     ctx.lineTo(hip.x + 8, hip.y - 3);
@@ -736,7 +1002,7 @@ export class Renderer {
     ctx.closePath();
     ctx.fill();
 
-    ctx.strokeStyle = RIDER_PANTS;
+    ctx.strokeStyle = shorts;
     ctx.lineWidth = 6;
     ctx.beginPath();
     ctx.moveTo(hip.x, hip.y);
@@ -751,7 +1017,7 @@ export class Renderer {
     ctx.lineTo(pedalFar.x + 5, pedalFar.y + 1);
     ctx.stroke();
 
-    ctx.strokeStyle = RIDER_JERSEY;
+    ctx.strokeStyle = jersey.baseColor;
     ctx.lineWidth = 6;
     ctx.beginPath();
     ctx.moveTo(shoulder.x, shoulder.y);
@@ -759,19 +1025,14 @@ export class Renderer {
     ctx.moveTo(shoulder.x, shoulder.y);
     ctx.lineTo(head.x + 19, head.y - 5);
     ctx.stroke();
-    ctx.fillStyle = RIDER_SKIN;
-    ctx.beginPath();
-    ctx.arc(helmet.x, helmet.y, 8, 0, TWO_PI);
-    ctx.fill();
-    ctx.fillStyle = RIDER_HELMET;
-    ctx.fillRect(helmet.x - 5, helmet.y - 8, 13, 4);
-    ctx.fillStyle = "#283b34";
-    ctx.fillRect(helmet.x + 5, helmet.y + 1, 7, 2);
+    drawHelmetAndGlasses(ctx, helmetPosition.x, helmetPosition.y, helmetColor, glasses);
     ctx.restore();
   }
 
   private drawRunner(runner: Body, phase: number, strideAmount: number, bounce: number): void {
     const ctx = this.context;
+    const jersey = getJerseyStyle(this.customization.jersey);
+    const shorts = getColorOption(PANTS_COLORS, this.customization.pants).color;
     const y = -bounce;
     const stride = Math.sin(phase) * 10 * strideAmount;
 
@@ -785,7 +1046,7 @@ export class Renderer {
     const rearKnee = { x: -7 + stride, y: groundY - 20 - Math.max(0, stride) * 0.3 };
     const frontKnee = { x: 7 - stride, y: groundY - 20 - Math.max(0, -stride) * 0.3 };
 
-    ctx.strokeStyle = RIDER_PANTS;
+    ctx.strokeStyle = shorts;
     ctx.lineWidth = 8;
     ctx.beginPath();
     ctx.moveTo(hip.x, hip.y);
@@ -805,16 +1066,9 @@ export class Renderer {
     ctx.lineTo(19 - stride * 1.3, groundY - 1 - Math.max(0, -stride) * 0.45);
     ctx.stroke();
 
-    ctx.fillStyle = RIDER_JERSEY;
-    ctx.beginPath();
-    ctx.moveTo(-8, y - 14);
-    ctx.quadraticCurveTo(-11, y - 25, -8, y - 52);
-    ctx.lineTo(7, y - 52);
-    ctx.quadraticCurveTo(11, y - 27, 9, y - 14);
-    ctx.closePath();
-    ctx.fill();
+    drawRunningJersey(ctx, y, jersey);
 
-    ctx.fillStyle = RIDER_SHORTS;
+    ctx.fillStyle = shorts;
     ctx.beginPath();
     ctx.moveTo(-9, y - 36);
     ctx.lineTo(9, y - 36);
@@ -837,6 +1091,9 @@ export class Renderer {
 
   private drawRunnerCarryPose(runner: Body, bounce: number): void {
     const ctx = this.context;
+    const jersey = getJerseyStyle(this.customization.jersey);
+    const helmetColor = getColorOption(HELMET_COLORS, this.customization.helmet).color;
+    const glasses = getColorOption(GLASSES_COLORS, this.customization.glasses).color;
     const y = -bounce;
     const head = { x: 4, y: y - 78 };
 
@@ -846,7 +1103,7 @@ export class Renderer {
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
 
-    ctx.strokeStyle = "#c46e4a";
+    ctx.strokeStyle = jersey.baseColor;
     ctx.lineWidth = 8;
     ctx.beginPath();
     ctx.moveTo(-5, y - 51);
@@ -877,17 +1134,7 @@ export class Renderer {
     ctx.moveTo(2, y - 52);
     ctx.lineTo(head.x, head.y + 8);
     ctx.stroke();
-    ctx.fillStyle = "#e4d3a1";
-    ctx.beginPath();
-    ctx.arc(head.x, head.y, 9, 0, TWO_PI);
-    ctx.fill();
-    ctx.fillStyle = RIDER_HELMET;
-    ctx.beginPath();
-    ctx.ellipse(head.x + 1, head.y - 7, 14.5, 5.5, -0.08, Math.PI, TWO_PI);
-    ctx.fill();
-    ctx.fillRect(head.x + 7, head.y - 5, 8, 3);
-    ctx.fillStyle = "#283b34";
-    ctx.fillRect(head.x + 8, head.y + 1, 5, 2);
+    drawHelmetAndGlasses(ctx, head.x, head.y, helmetColor, glasses);
     ctx.restore();
   }
 

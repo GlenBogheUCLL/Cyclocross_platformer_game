@@ -441,6 +441,207 @@ kbd {
   pointer-events: none;
 }
 
+.customization-overlay {
+  position: absolute;
+  z-index: 8;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  padding: 24px;
+  background: rgba(15, 24, 20, 0.88);
+  color: #f0e9d2;
+  transition: opacity 180ms ease, visibility 180ms ease;
+}
+
+.customization-overlay.hidden {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.customization-panel {
+  width: min(1120px, 100%);
+  max-height: calc(100vh - 48px);
+  overflow: hidden;
+  padding: 27px 32px 30px;
+  border: 1px solid rgba(239, 233, 213, 0.2);
+  background: #1a2823;
+  box-shadow: 0 24px 90px rgba(0, 0, 0, 0.38);
+}
+
+.customization-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 15px;
+}
+
+.customization-header h2 {
+  margin: 11px 0 0;
+  font-size: 35px;
+  line-height: 0.9;
+}
+
+.customization-close {
+  width: 36px;
+  height: 36px;
+  border: 1px solid rgba(239, 233, 213, 0.25);
+  background: transparent;
+  color: #f0e9d2;
+  cursor: pointer;
+  font-size: 23px;
+}
+
+.customization-close:hover,
+.customization-close:focus-visible {
+  border-color: #e88758;
+  outline: none;
+}
+
+.customization-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(310px, 0.85fr);
+  gap: 30px;
+  align-items: start;
+}
+
+.customization-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 13px 18px;
+  max-height: calc(100vh - 175px);
+  overflow-y: auto;
+  padding-right: 8px;
+}
+
+.customization-group h3 {
+  margin: 0 0 7px;
+  color: rgba(239, 233, 213, 0.58);
+  font: 500 8px var(--mono);
+  letter-spacing: 0.1em;
+}
+
+.swatch-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(59px, 1fr));
+  gap: 5px;
+}
+
+.customization-swatch {
+  display: flex;
+  min-width: 0;
+  min-height: 51px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 5px 3px;
+  border: 1px solid rgba(239, 233, 213, 0.17);
+  background: rgba(235, 231, 205, 0.04);
+  color: rgba(239, 233, 213, 0.68);
+  cursor: pointer;
+}
+
+.customization-swatch:hover,
+.customization-swatch:focus-visible,
+.customization-swatch.is-selected {
+  border-color: #e88758;
+  background: rgba(221, 128, 87, 0.12);
+  color: #fff3d4;
+  outline: none;
+}
+
+.customization-swatch-color {
+  width: 20px;
+  height: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 50%;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.32);
+}
+
+.customization-swatch-label {
+  max-width: 100%;
+  overflow: hidden;
+  font: 500 6px var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.customization-status {
+  grid-column: 1 / -1;
+  min-height: 12px;
+  margin: 0;
+  color: #f0a17b;
+  font: 500 8px/1.5 var(--mono);
+}
+
+.customization-preview {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid rgba(239, 233, 213, 0.14);
+  background: rgba(235, 231, 205, 0.04);
+}
+
+.preview-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  color: rgba(239, 233, 213, 0.72);
+  font: 500 8px var(--mono);
+  letter-spacing: 0.09em;
+}
+
+.preview-mode-switch {
+  display: flex;
+  border: 1px solid rgba(239, 233, 213, 0.2);
+}
+
+.preview-mode-switch button {
+  padding: 7px 8px;
+  border: 0;
+  background: transparent;
+  color: rgba(239, 233, 213, 0.56);
+  cursor: pointer;
+  font: 500 7px var(--mono);
+}
+
+.preview-mode-switch button[aria-pressed="true"] {
+  background: #dd8057;
+  color: #17241f;
+}
+
+#customization-preview-canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 520 / 420;
+  border: 1px solid rgba(239, 233, 213, 0.12);
+}
+
+.customization-preview > p {
+  margin: 8px 0 12px;
+  color: rgba(239, 233, 213, 0.48);
+  font: 400 7px var(--mono);
+}
+
+.customization-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.customization-actions .text-button {
+  margin: 0;
+}
+
+.customization-actions .primary-button {
+  width: min(205px, 62%);
+  height: 44px;
+}
+
 .overlay-panel {
   width: min(515px, 54vw);
   padding: 46px 0;
@@ -498,6 +699,32 @@ kbd {
 .weather-select-row option {
   background: #1b2923;
   color: #f0e9d2;
+}
+
+.customize-rider-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 9px 12px;
+  border: 1px solid rgba(239, 233, 213, 0.3);
+  background: rgba(235, 231, 205, 0.08);
+  color: #f0e9d2;
+  cursor: pointer;
+  font: 600 8px var(--mono);
+  letter-spacing: 0.1em;
+}
+
+.customize-rider-button:hover,
+.customize-rider-button:focus-visible {
+  border-color: #e88758;
+  background: rgba(221, 128, 87, 0.14);
+  outline: none;
+}
+
+.customize-rider-button span {
+  color: #e88758;
+  font-size: 13px;
 }
 
 .course-grid {
@@ -813,6 +1040,43 @@ h2 em {
 }
 
 @media (max-width: 900px) {
+  .customization-overlay {
+    padding: 12px;
+  }
+
+  .customization-panel {
+    max-height: calc(100vh - 24px);
+    overflow-y: auto;
+    padding: 20px;
+  }
+
+  .customization-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .customization-controls {
+    max-height: none;
+    overflow: visible;
+  }
+
+  .customization-preview {
+    order: -1;
+    display: grid;
+    grid-template-columns: minmax(140px, 0.55fr) minmax(0, 1fr);
+    grid-template-rows: auto 1fr auto;
+    gap: 0 12px;
+  }
+
+  .preview-heading {
+    grid-column: 1 / -1;
+  }
+
+  #customization-preview-canvas {
+    grid-column: 1 / -1;
+    max-height: 200px;
+  }
+
   .topbar {
     height: 60px;
     padding: 0 22px;
@@ -899,6 +1163,45 @@ h2 em {
 }
 
 @media (max-width: 620px) {
+  .customization-panel {
+    padding: 15px;
+  }
+
+  .customization-header {
+    margin-bottom: 12px;
+  }
+
+  .customization-header h2 {
+    font-size: 30px;
+  }
+
+  .customization-controls {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .customization-group h3 {
+    font-size: 7px;
+  }
+
+  .swatch-grid {
+    grid-template-columns: repeat(auto-fill, minmax(53px, 1fr));
+  }
+
+  .customization-preview {
+    display: block;
+    padding: 9px;
+  }
+
+  #customization-preview-canvas {
+    max-height: 190px;
+  }
+
+  .customization-actions .primary-button {
+    width: 58%;
+    height: 40px;
+  }
+
   .topbar {
     height: 54px;
     padding: 0 15px;

@@ -1,4 +1,17 @@
 import { Body } from "matter-js";
+import {
+  BASIC_JERSEYS,
+  DEFAULT_RIDER_CUSTOMIZATION,
+  GLASSES_COLORS,
+  HELMET_COLORS,
+  PANTS_COLORS,
+  SPECIAL_JERSEYS,
+  loadRiderCustomization,
+  saveRiderCustomization,
+  type ColorOption,
+  type JerseyStyle,
+  type RiderCustomization,
+} from "../config/customizationConfig";
 import { PHYSICS_CONFIG } from "../config/physicsConfig";
 import { getWeather, isWeatherSelection } from "../config/weatherConfig";
 import { Bike } from "../entities/Bike";
@@ -58,6 +71,9 @@ export class Game {
   private readonly ui = {
     home: required<HTMLElement>("#home-overlay"),
     courseList: required<HTMLElement>("#course-list"),
+    customizationOverlay: required<HTMLElement>("#customization-overlay"),
+    customizationPreview: required<HTMLCanvasElement>("#customization-preview-canvas"),
+    customizationStatus: required<HTMLElement>("#customization-status"),
     weatherSelect: required<HTMLSelectElement>("#weather-select"),
     courseLabel: required<HTMLElement>("#course-label"),
     weatherValue: required<HTMLElement>("#weather-value"),
@@ -115,6 +131,10 @@ export class Game {
   private checkpointIndex = 0;
   private airStyle = 0;
   private showFinishFlash = false;
+  private customization: RiderCustomization = loadRiderCustomization();
+  private customizationDraft: RiderCustomization = { ...DEFAULT_RIDER_CUSTOMIZATION };
+  private customizationOpen = false;
+  private previewMode: "bike" | "running" = "bike";
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -128,8 +148,10 @@ export class Game {
     this.physics = new Bike(this.course, this.rider);
     this.lastCheckpoint = this.course.checkpoints[0]!;
     this.renderer = new Renderer(canvas);
+    this.renderer.setCustomization(this.customization);
     this.bindUi();
     this.renderCourseCards();
+    this.renderCustomizationOptions();
     this.updateCourseLabel();
     this.resize();
     this.cameraY = this.physics.riderY - this.height * PHYSICS_CONFIG.camera.riderScreenYFraction;
@@ -521,6 +543,23 @@ export class Game {
     required<HTMLButtonElement>("#crash-restart-button").addEventListener("click", () => this.beginRace());
     required<HTMLButtonElement>("#recover-button").addEventListener("click", () => this.recover());
     required<HTMLButtonElement>("#again-button").addEventListener("click", () => this.beginRace());
+    required<HTMLButtonElement>("#customize-rider-button").addEventListener("click", () => this.openCustomization());
+    required<HTMLButtonElement>("#customization-close").addEventListener("click", () => this.closeCustomization());
+    required<HTMLButtonElement>("#randomize-customization").addEventListener("click", () => this.randomizeCustomization());
+    required<HTMLButtonElement>("#save-customization").addEventListener("click", () => this.saveCustomization());
+    document.querySelectorAll<HTMLButtonElement>("[data-preview-mode]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const mode = button.dataset.previewMode;
+        if (mode !== "bike" && mode !== "running") {
+          throw new Error(`Unknown rider preview mode: ${mode}`);
+        }
+        this.previewMode = mode;
+        document.querySelectorAll<HTMLButtonElement>("[data-preview-mode]").forEach((option) => {
+          option.setAttribute("aria-pressed", String(option === button));
+        });
+        this.renderCustomizationPreview();
+      });
+    });
     this.ui.weatherSelect.addEventListener("change", () => this.changeWeatherSelection());
     required<HTMLButtonElement>("#change-course-pause").addEventListener("click", () => this.changeCourse());
     required<HTMLButtonElement>("#change-course-finish").addEventListener("click", () => this.changeCourse());
@@ -529,6 +568,137 @@ export class Game {
       if (event.code === "KeyR" && this.phase === "crashed") this.recover();
       if (event.code === "KeyR" && (this.phase === "racing" || this.phase === "paused")) this.beginRace();
     });
+  }
+
+  private openCustomization(): void {
+    if (this.phase !== "home") return;
+    this.customizationDraft = { ...this.customization };
+    this.ui.customizationStatus.textContent = "";
+    this.customizationOpen = true;
+    this.renderCustomizationOptions();
+    this.setOverlayVisibility();
+    required<HTMLButtonElement>("#save-customization").focus();
+  }
+
+  private closeCustomization(): void {
+    this.customizationOpen = false;
+    this.ui.customizationStatus.textContent = "";
+    this.setOverlayVisibility();
+    required<HTMLButtonElement>("#customize-rider-button").focus();
+  }
+
+  private saveCustomization(): void {
+    try {
+      saveRiderCustomization(this.customizationDraft);
+    } catch (error) {
+      console.error("Could not save rider customization to local storage.", error);
+      this.ui.customizationStatus.textContent = "Could not save this kit in your browser. Try again.";
+      return;
+    }
+    this.customization = { ...this.customizationDraft };
+    this.renderer.setCustomization(this.customization);
+    this.closeCustomization();
+  }
+
+  private randomizeCustomization(): void {
+    this.customizationDraft = {
+      jersey: this.randomId([...BASIC_JERSEYS, ...SPECIAL_JERSEYS]),
+      pants: this.randomId(PANTS_COLORS),
+      helmet: this.randomId(HELMET_COLORS),
+      glasses: this.randomId(GLASSES_COLORS),
+    };
+    this.renderCustomizationOptions();
+  }
+
+  private randomId(options: readonly { id: string }[]): string {
+    return options[Math.floor(Math.random() * options.length)]!.id;
+  }
+
+  private updateCustomizationDraft(field: keyof RiderCustomization, value: string): void {
+    this.customizationDraft = { ...this.customizationDraft, [field]: value };
+    this.ui.customizationStatus.textContent = "";
+    this.renderCustomizationOptions();
+  }
+
+  private renderCustomizationOptions(): void {
+    this.renderJerseySwatches("#basic-jersey-options", BASIC_JERSEYS);
+    this.renderJerseySwatches("#special-jersey-options", SPECIAL_JERSEYS);
+    this.renderColorSwatches("#pants-options", PANTS_COLORS, "pants");
+    this.renderColorSwatches("#helmet-options", HELMET_COLORS, "helmet");
+    this.renderColorSwatches("#glasses-options", GLASSES_COLORS, "glasses");
+    this.renderCustomizationPreview();
+  }
+
+  private renderJerseySwatches(containerSelector: string, options: readonly JerseyStyle[]): void {
+    const container = required<HTMLDivElement>(containerSelector);
+    container.replaceChildren();
+    for (const jersey of options) {
+      const selected = this.customizationDraft.jersey === jersey.id;
+      const button = this.createSwatchButton(
+        jersey.name,
+        this.jerseySwatchBackground(jersey),
+        selected,
+      );
+      button.addEventListener("click", () => this.updateCustomizationDraft("jersey", jersey.id));
+      container.append(button);
+    }
+  }
+
+  private renderColorSwatches(
+    containerSelector: string,
+    options: readonly ColorOption[],
+    field: "pants" | "helmet" | "glasses",
+  ): void {
+    const container = required<HTMLDivElement>(containerSelector);
+    container.replaceChildren();
+    for (const option of options) {
+      const button = this.createSwatchButton(
+        option.name,
+        option.color,
+        this.customizationDraft[field] === option.id,
+      );
+      button.addEventListener("click", () => this.updateCustomizationDraft(field, option.id));
+      container.append(button);
+    }
+  }
+
+  private createSwatchButton(name: string, background: string, selected: boolean): HTMLButtonElement {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `customization-swatch${selected ? " is-selected" : ""}`;
+    button.setAttribute("aria-label", name);
+    button.setAttribute("aria-pressed", String(selected));
+    button.title = name;
+    const color = document.createElement("span");
+    color.className = "customization-swatch-color";
+    color.style.background = background;
+    const label = document.createElement("span");
+    label.className = "customization-swatch-label";
+    label.textContent = name;
+    button.append(color, label);
+    return button;
+  }
+
+  private jerseySwatchBackground(jersey: JerseyStyle): string {
+    if (jersey.emblem) {
+      return `linear-gradient(${jersey.emblem.color}, ${jersey.emblem.color}) center / 3px 13px no-repeat, linear-gradient(${jersey.emblem.color}, ${jersey.emblem.color}) center / 13px 3px no-repeat, ${jersey.baseColor}`;
+    }
+    const stops = [`${jersey.baseColor} 0%`];
+    for (const stripe of jersey.stripes) {
+      const top = `${stripe.top * 100}%`;
+      const bottom = `${(stripe.top + stripe.height) * 100}%`;
+      stops.push(`${jersey.baseColor} ${top}`, `${stripe.color} ${top}`, `${stripe.color} ${bottom}`, `${jersey.baseColor} ${bottom}`);
+    }
+    stops.push(`${jersey.baseColor} 100%`);
+    return `linear-gradient(to bottom, ${stops.join(", ")})`;
+  }
+
+  private renderCustomizationPreview(): void {
+    this.renderer.renderCustomizationPreview(
+      this.ui.customizationPreview,
+      this.customizationDraft,
+      this.previewMode,
+    );
   }
 
   private renderCourseCards(): void {
@@ -682,6 +852,8 @@ export class Game {
 
   private setOverlayVisibility(): void {
     this.ui.home.classList.toggle("hidden", this.phase !== "home");
+    this.ui.customizationOverlay.classList.toggle("hidden", !this.customizationOpen);
+    this.ui.customizationOverlay.setAttribute("aria-hidden", String(!this.customizationOpen));
     this.ui.pause.classList.toggle("hidden", this.phase !== "paused");
     this.ui.crash.classList.toggle("hidden", this.phase !== "crashed");
     this.ui.finish.classList.toggle("hidden", this.phase !== "finished");

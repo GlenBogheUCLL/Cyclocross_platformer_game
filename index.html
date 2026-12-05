@@ -94,6 +94,9 @@
               <option value="SNOWFALL">SNOWFALL · DEEP POWDER</option>
             </select>
           </div>
+          <button id="customize-rider-button" class="customize-rider-button" type="button">
+            CUSTOMIZE RIDER <span aria-hidden="true">↗</span>
+          </button>
           <div id="course-list" class="course-grid" aria-label="Available courses"></div>
           <p class="micro-copy">PERSONAL RECORDS ARE SAVED SEPARATELY FOR EACH COURSE AND WEATHER</p>
         </div>
@@ -101,6 +104,69 @@
           <span class="aside-index">FIELD NOTES / 001</span>
           <span class="aside-copy">THE COURSE DOESN'T CARE<br />HOW MUCH YOU LIKE YOUR BIKE.</span>
           <span class="aside-coordinate">45°31' N&nbsp; 73°34' W</span>
+        </div>
+      </section>
+
+      <section
+        id="customization-overlay"
+        class="customization-overlay hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="customization-title"
+        aria-hidden="true"
+      >
+        <div class="customization-panel">
+          <header class="customization-header">
+            <div>
+              <div class="eyebrow"><span class="eyebrow-line"></span> YOUR RACE KIT</div>
+              <h2 id="customization-title">CUSTOMIZE<br /><em>RIDER.</em></h2>
+            </div>
+            <button id="customization-close" class="customization-close" type="button" aria-label="Discard changes and return">
+              ×
+            </button>
+          </header>
+          <div class="customization-layout">
+            <div class="customization-controls">
+              <section class="customization-group" aria-labelledby="jersey-basic-label">
+                <h3 id="jersey-basic-label">JERSEY · BASIC COLORS</h3>
+                <div id="basic-jersey-options" class="swatch-grid"></div>
+              </section>
+              <section class="customization-group" aria-labelledby="jersey-special-label">
+                <h3 id="jersey-special-label">CHAMPION JERSEYS</h3>
+                <div id="special-jersey-options" class="swatch-grid"></div>
+              </section>
+              <section class="customization-group" aria-labelledby="pants-label">
+                <h3 id="pants-label">BIB SHORTS</h3>
+                <div id="pants-options" class="swatch-grid"></div>
+              </section>
+              <section class="customization-group" aria-labelledby="helmet-label">
+                <h3 id="helmet-label">HELMET</h3>
+                <div id="helmet-options" class="swatch-grid"></div>
+              </section>
+              <section class="customization-group" aria-labelledby="glasses-label">
+                <h3 id="glasses-label">GLASSES</h3>
+                <div id="glasses-options" class="swatch-grid"></div>
+              </section>
+              <p id="customization-status" class="customization-status" aria-live="polite"></p>
+            </div>
+            <aside class="customization-preview">
+              <div class="preview-heading">
+                <span>LIVE PREVIEW</span>
+                <div class="preview-mode-switch" role="group" aria-label="Rider preview mode">
+                  <button type="button" data-preview-mode="bike" aria-pressed="true">ON BIKE</button>
+                  <button type="button" data-preview-mode="running" aria-pressed="false">RUNNING</button>
+                </div>
+              </div>
+              <canvas id="customization-preview-canvas" width="520" height="420" aria-label="Live preview of customized cyclist"></canvas>
+              <p>Changes apply to your rider when you save.</p>
+              <div class="customization-actions">
+                <button id="randomize-customization" class="text-button" type="button">RANDOMIZE KIT</button>
+                <button id="save-customization" class="primary-button" type="button">
+                  <span>SAVE &amp; BACK</span><span class="button-arrow">↗</span>
+                </button>
+              </div>
+            </aside>
+          </div>
         </div>
       </section>
 
