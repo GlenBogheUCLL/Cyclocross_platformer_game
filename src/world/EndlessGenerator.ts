@@ -18,6 +18,7 @@ const MIN_PIT_APPROACH_LENGTH = 350;
 const MAX_PIT_APPROACH_LENGTH = 550;
 const MIN_PIT_LENGTH = 700;
 const MAX_PIT_LENGTH = 1350;
+const MIN_BEER_HAZARD_SPACING = 1700;
 
 type EndlessPropKind = "mud" | "sand" | "planks" | "stairs" | "flyover" | "rollers" | "straight";
 
@@ -87,6 +88,7 @@ export class EndlessGenerator {
   private relativeY = 0;
   private chunkCounter = 0;
   private lastPropKind: EndlessPropKind | null = null;
+  private lastBeerHazardX = START_RIDER_X - MIN_BEER_HAZARD_SPACING;
 
   constructor() {
     this.getBiomeForIndex(0);
@@ -277,7 +279,35 @@ export class EndlessGenerator {
       weather: biome.weather,
       ground: biome.ground,
       segments,
+      beerHazards: this.rollBeerHazard(genX, totalChunkLength, biome, difficulty, idPrefix),
     };
+  }
+
+  private rollBeerHazard(
+    startX: number,
+    chunkLength: number,
+    biome: BiomePreset,
+    difficulty: number,
+    idPrefix: string,
+  ): Array<{ id: string; distance: number }> {
+    if (chunkLength < 300 || startX + chunkLength - this.lastBeerHazardX < MIN_BEER_HAZARD_SPACING) {
+      return [];
+    }
+
+    const muddy = biome.id === "flemish-mud-classic";
+    const festive = biome.id === "night-floodlight-circuit";
+    const chance = Math.min(
+      0.48,
+      0.12 + (muddy ? 0.18 : 0) + (festive ? 0.14 : 0) + Math.min(difficulty, 8) * 0.025,
+    );
+    if (Math.random() >= chance) return [];
+
+    const minDistance = Math.max(100, this.lastBeerHazardX + MIN_BEER_HAZARD_SPACING - startX);
+    const maxDistance = chunkLength - 100;
+    if (minDistance > maxDistance) return [];
+    const distance = randomInt(minDistance, maxDistance);
+    this.lastBeerHazardX = startX + distance;
+    return [{ id: `${idPrefix}-beer-toss`, distance }];
   }
 
   private createBoundaryClosingChunk(

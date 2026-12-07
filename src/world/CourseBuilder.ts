@@ -21,6 +21,7 @@ import { Planks } from "./props/Planks";
 import { SandPit } from "./props/SandPit";
 import { SlopeSegment } from "./props/ProfileSegment";
 import { Stairs } from "./props/Stairs";
+import { BeerTossHazard } from "./props/BeerTossHazard";
 import type { CourseBlueprint, CourseBlueprintSegment, EndlessChunk } from "./blueprint";
 
 const SURFACE_LABELS: Record<SurfaceId, string> = {
@@ -40,6 +41,7 @@ const MAX_FINISH_ELEVATION_DRIFT = 12;
 export class CourseBuilder {
   readonly zones: TerrainZone[] = [];
   readonly obstacles: CourseObstacle[] = [];
+  readonly beerHazards: BeerTossHazard[] = [];
   readonly checkpoints: Checkpoint[];
   readonly collectibles: Collectible[];
   readonly elevationDelta: number;
@@ -133,6 +135,9 @@ export class CourseBuilder {
         weatherId: chunk.weather,
       });
     }
+    for (const hazard of chunk.beerHazards ?? []) {
+      this.beerHazards.push(new BeerTossHazard(hazard.id, startX + hazard.distance));
+    }
 
     let currentX = startX;
     let currentY = startY;
@@ -186,11 +191,27 @@ export class CourseBuilder {
     this.collectibles.splice(0, this.collectibles.length, ...remainingCollectibles);
     const remainingCheckpoints = this.checkpoints.filter((checkpoint) => checkpoint.x >= x);
     this.checkpoints.splice(0, this.checkpoints.length, ...remainingCheckpoints);
+    const remainingBeerHazards = this.beerHazards.filter(
+      (hazard) => hazard.x >= x || hazard.phase !== "done",
+    );
+    this.beerHazards.splice(0, this.beerHazards.length, ...remainingBeerHazards);
   }
 
   reset(): void {
     for (const obstacle of this.obstacles) obstacle.cleared = false;
     for (const collectible of this.collectibles) collectible.collected = false;
+    for (const hazard of this.beerHazards) {
+      hazard.phase = "waiting";
+      hazard.warningRemaining = 0;
+      hazard.throwElapsed = 0;
+      hazard.cupX = 0;
+      hazard.cupY = 0;
+      hazard.cupStartX = 0;
+      hazard.cupStartY = 0;
+      hazard.landingX = 0;
+      hazard.landingY = 0;
+      hazard.puddleRemaining = 0;
+    }
   }
 
   zoneAt(x: number): TerrainZone {

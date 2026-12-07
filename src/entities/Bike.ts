@@ -384,7 +384,10 @@ export class Bike {
         ? BIKE_CONFIG.bogPedalSpin * surface.grip * driveSpeedPenalty
         : BIKE_CONFIG.regularPedalSpin;
       const weatherWheelSpin =
-        sprinting && surface.id !== "ice" ? surface.wheelSpinMultiplier : 0;
+        surface.id !== "ice" &&
+        (sprinting || (surface.grip <= 0.2 && surface.wheelSpinMultiplier > 0))
+          ? surface.wheelSpinMultiplier
+          : 0;
       const angular =
         Math.min(
           BIKE_CONFIG.maxWheelAngularVelocity,

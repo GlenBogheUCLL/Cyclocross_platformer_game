@@ -25,6 +25,8 @@ import { Rider } from "../entities/Rider";
 import { COURSES, type CourseDefinition } from "../levels";
 import { CourseBuilder } from "../world/CourseBuilder";
 import { BIOME_LENGTH_METERS, EndlessGenerator } from "../world/EndlessGenerator";
+import type { BeerTossHazard } from "../world/props/BeerTossHazard";
+import { CrowdAudio } from "./CrowdAudio";
 import { InputController } from "./input";
 import { Renderer } from "./renderer";
 import type { Checkpoint, GameSnapshot, RacePhase, RaceThemeId, WeatherId, WeatherSelection } from "./types";
@@ -43,6 +45,10 @@ const BROOM_MAX_DRAIN_RATE = 0.45;
 const BROOM_STALL_DRAIN_RATE = 1.4;
 const BROOM_RUN_DRAIN_RATE = 0.08;
 const FIXED_STEP_MS = 1000 / PHYSICS_CONFIG.world.simulationStepsPerSecond;
+const BEER_TELEGRAPH_SECONDS = 0.6;
+const BEER_FLIGHT_SECONDS = 0.62;
+const BEER_PUDDLE_SECONDS = 1.5;
+const BEER_PUDDLE_HALF_WIDTH = 90;
 const MUD_SAND_DISMOUNT_THRESHOLD_KMH = PHYSICS_CONFIG.stamina.mudSandDismountThresholdKmh;
 const THEME_LABELS: Record<RaceThemeId, string> = {
   MUD: "MUD",
@@ -86,6 +92,7 @@ export class Game {
   private physics: Bike;
   private readonly input = new InputController();
   private readonly renderer: Renderer;
+  private readonly crowdAudio = new CrowdAudio();
   private readonly ui = {
     home: required<HTMLElement>("#home-overlay"),
     courseList: required<HTMLElement>("#course-list"),
@@ -176,6 +183,7 @@ export class Game {
   private endlessSectorsCleared = 0;
   private bestEndlessKm = 0;
   private totalCoins = 0;
+  private beerSplashRemaining = 0;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -219,6 +227,7 @@ export class Game {
   };
 
   private update(deltaSeconds: number, deltaMs: number): void {
+    this.beerSplashRemaining = Math.max(0, this.beerSplashRemaining - deltaSeconds);
     if (this.phase === "countdown") {
       this.countdown -= deltaSeconds;
       if (this.countdown <= 0) {
@@ -273,7 +282,7 @@ export class Game {
     const input = this.input.read();
     const playerX = this.physics.riderX;
     const zone = this.course.zoneAt(playerX);
-    const surface = this.course.surfaceAt(playerX);
+    let surface = this.course.surfaceAt(playerX);
     const slope = this.course.slopeAt(playerX);
 
     if (surface.id === "stairs" && this.physics.riderMode === "riding") {
@@ -317,12 +326,15 @@ export class Game {
       }
     }
 
+    this.updateBeerHazards();
+    surface = this.applyBeerSlick(surface, playerX, this.physics.isGrounded);
     const physicsInput = this.rider.updateStamina(
       input,
       surface,
       slope,
     );
     this.physics.update(physicsInput, surface, slope);
+    this.updateBeerCupHits();
     this.vaultTimer = Math.max(0, this.vaultTimer - FIXED_STEP_MS / 1000);
     this.updateObstacles();
     if (this.phase !== "racing") return;
@@ -349,6 +361,7 @@ export class Game {
         this.endEndlessRun("CAUGHT BY THE BROOM WAGON");
         return;
       }
+
     }
     this.checkFinish();
     this.airStyle += !this.physics.isGrounded && this.physics.riderMode === "riding" ? Math.abs(input.lean) / 60 : 0;
@@ -360,6 +373,95 @@ export class Game {
       Math.abs(this.physics.bikeState.speed) > PHYSICS_CONFIG.rider.mudFeedbackMinimumSpeed
     ) {
       this.showToastOnce("mud-run", "FOOTWORK: MUD IMMUNITY");
+    }
+  }
+
+  private updateBeerHazards(): void {
+    const playerX = this.physics.riderX;
+    const flightStep = FIXED_STEP_MS / 1000;
+    for (const hazard of this.course.beerHazards) {
+      switch (hazard.phase) {
+        case "waiting":
+          if (playerX > hazard.x + 450) {
+            hazard.phase = "done";
+          } else if (playerX >= hazard.x - 450) {
+            hazard.phase = "warning";
+            hazard.warningRemaining = BEER_TELEGRAPH_SECONDS;
+          }
+          break;
+        case "warning":
+          hazard.warningRemaining = Math.max(0, hazard.warningRemaining - flightStep);
+          if (hazard.warningRemaining === 0) {
+            hazard.phase = "thrown";
+            hazard.throwElapsed = 0;
+            hazard.cupStartX = hazard.x + 35;
+            hazard.cupStartY = this.course.heightAt(hazard.x) - 48;
+            hazard.landingX = hazard.x + 230;
+            hazard.landingY = this.course.heightAt(hazard.landingX) - 5;
+            hazard.cupX = hazard.cupStartX;
+            hazard.cupY = hazard.cupStartY;
+          }
+          break;
+        case "thrown": {
+          hazard.throwElapsed = Math.min(BEER_FLIGHT_SECONDS, hazard.throwElapsed + flightStep);
+          const progress = hazard.throwElapsed / BEER_FLIGHT_SECONDS;
+          hazard.cupX = hazard.cupStartX + (hazard.landingX - hazard.cupStartX) * progress;
+          hazard.cupY =
+            hazard.cupStartY +
+            (hazard.landingY - hazard.cupStartY) * progress -
+            Math.sin(Math.PI * progress) * 92;
+          if (progress === 1) {
+            hazard.phase = "puddle";
+            hazard.puddleRemaining = BEER_PUDDLE_SECONDS;
+          }
+          break;
+        }
+        case "puddle":
+          hazard.puddleRemaining = Math.max(0, hazard.puddleRemaining - flightStep);
+          if (hazard.puddleRemaining === 0) hazard.phase = "done";
+          break;
+        case "done":
+          break;
+      }
+    }
+  }
+
+  private applyBeerSlick(
+    surface: ReturnType<CourseBuilder["surfaceAt"]>,
+    playerX: number,
+    grounded: boolean,
+  ): ReturnType<CourseBuilder["surfaceAt"]> {
+    if (this.physics.riderMode !== "riding" || !grounded) return surface;
+    const inPuddle = this.course.beerHazards.some(
+      (hazard) =>
+        hazard.phase === "puddle" &&
+        hazard.puddleRemaining > 0 &&
+        Math.abs(playerX - hazard.landingX) <= BEER_PUDDLE_HALF_WIDTH,
+    );
+    if (!inPuddle) return surface;
+    return {
+      ...surface,
+      label: "BEER-SLICK",
+      grip: Math.min(surface.grip, 0.12),
+      rollingRetentionPerSecond: Math.min(surface.rollingRetentionPerSecond, 0.72),
+      wheelSpinMultiplier: Math.max(surface.wheelSpinMultiplier, 3.2),
+    };
+  }
+
+  private updateBeerCupHits(): void {
+    const riderX = this.physics.riderX;
+    const riderY = this.physics.riderY;
+    for (const hazard of this.course.beerHazards) {
+      if (hazard.phase !== "thrown") continue;
+      const inRiderBounds =
+        Math.abs(hazard.cupX - riderX) <= 30 &&
+        hazard.cupY >= riderY - 92 &&
+        hazard.cupY <= riderY + 24;
+      if (!inRiderBounds) continue;
+      hazard.phase = "done";
+      this.beerSplashRemaining = BEER_PUDDLE_SECONDS;
+      this.crowdAudio.playBeerHitCheer();
+      break;
     }
   }
 
@@ -529,6 +631,7 @@ export class Game {
       weather: this.endlessMode ? this.activeWeather : (zone.weatherId ?? this.activeWeather),
       zones: this.course.zones,
       obstacles: this.course.obstacles,
+      beerHazards: this.course.beerHazards,
       collectibles: this.course.collectibles,
       checkpoints: this.course.checkpoints,
       lastCheckpoint: this.lastCheckpoint,
@@ -536,6 +639,7 @@ export class Game {
       hopCharge: this.hopCharge,
       vaulting: this.vaultTimer > 0,
       speedPulse: Math.abs(this.physics.bikeState.speed),
+      beerSplashRemaining: this.beerSplashRemaining,
       showFinishFlash: this.showFinishFlash,
       endlessMode: this.endlessMode,
     };
@@ -544,7 +648,11 @@ export class Game {
 
   private updateHud(): void {
     const x = this.physics.riderX;
-    const surface = this.course.surfaceAt(x);
+    const surface = this.applyBeerSlick(
+      this.course.surfaceAt(x),
+      x,
+      this.physics.isGrounded,
+    );
     const zone = this.course.zoneAt(x);
     const speed = this.physics.bikeState.speed;
     const speedKmh = gameSpeedToKmh(Math.abs(speed));
@@ -611,7 +719,7 @@ export class Game {
     );
     this.ui.traction.textContent =
       ((surface.id === "ice" || surface.wheelSpinMultiplier > 0) &&
-      this.physics.bikeState.sprinting)
+      (this.physics.bikeState.sprinting || surface.grip <= 0.2))
         ? "REAR WHEEL SPIN"
         : bogged
           ? "BOGGED · RUN FASTER"

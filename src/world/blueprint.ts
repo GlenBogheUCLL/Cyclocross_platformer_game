@@ -37,6 +37,7 @@ export interface EndlessChunk {
   weather: WeatherId;
   ground: SurfaceId;
   segments: CourseBlueprintSegment[];
+  beerHazards?: Array<{ id: string; distance: number }>;
   checkpoint?: {
     id: number;
     label: string;

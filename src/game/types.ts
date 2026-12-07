@@ -1,4 +1,5 @@
 import type { Body } from "matter-js";
+import type { BeerTossHazard } from "../world/props/BeerTossHazard";
 
 export type SurfaceId =
   | "hardpack"
@@ -135,6 +136,7 @@ export interface GameSnapshot {
   weather: WeatherId;
   zones: TerrainZone[];
   obstacles: CourseObstacle[];
+  beerHazards: BeerTossHazard[];
   collectibles: Collectible[];
   checkpoints: Checkpoint[];
   lastCheckpoint: Checkpoint;
@@ -142,6 +144,7 @@ export interface GameSnapshot {
   hopCharge: number;
   vaulting: boolean;
   speedPulse: number;
+  beerSplashRemaining: number;
   showFinishFlash: boolean;
   endlessMode: boolean;
 }

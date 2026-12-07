@@ -4,6 +4,8 @@ export { DownhillSegment } from "./DownhillSegment";
 export type { DownhillSegmentOptions } from "./DownhillSegment";
 export { Flyover } from "./Flyover";
 export type { FlyoverOptions } from "./Flyover";
+export { BeerTossHazard } from "./BeerTossHazard";
+export type { BeerTossPhase } from "./BeerTossHazard";
 export { MudPit } from "./MudPit";
 export type { MudPitOptions } from "./MudPit";
 export { Planks } from "./Planks";

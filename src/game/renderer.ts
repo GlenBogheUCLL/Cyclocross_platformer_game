@@ -222,6 +222,7 @@ export class Renderer {
     this.drawCheckpoints(game);
     this.drawCollectibles(game);
     this.drawObstacles(game);
+    this.drawBeerHazards(game);
     this.drawStartAndFinish(game);
     this.drawBike(game);
     ctx.restore();
@@ -229,6 +230,7 @@ export class Renderer {
     this.drawSpeedEffects(game);
     this.drawWeatherParticles(game);
     this.drawGrain();
+    this.drawBeerSplash(game);
   }
 
   private updateAtmosphereTransition(game: GameSnapshot): void {
@@ -987,6 +989,144 @@ export class Renderer {
     }
   }
 
+  private drawBeerHazards(game: GameSnapshot): void {
+        const ctx = this.context;
+        for (const hazard of game.beerHazards) {
+          if (
+            hazard.phase === "done" ||
+            hazard.x < game.cameraX - 140 ||
+            hazard.x > game.cameraX + game.width + 140
+          ) {
+            continue;
+          }
+
+          const fanZone = game.zones.find((zone) => hazard.x >= zone.start && hazard.x <= zone.end);
+          if (!fanZone) continue;
+          const fanGround = this.zoneHeight(fanZone, hazard.x);
+          const fanX = hazard.x - 24;
+          const raisingCup = hazard.phase === "warning" || hazard.phase === "thrown";
+
+          ctx.save();
+          ctx.translate(fanX, fanGround);
+          ctx.fillStyle = "#304239";
+          ctx.fillRect(-8, -32, 16, 25);
+          ctx.fillStyle = "#d77848";
+          ctx.fillRect(-10, -31, 20, 12);
+          ctx.strokeStyle = "#d4a47b";
+          ctx.lineWidth = 5;
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(-5, -25);
+          ctx.lineTo(-14, -11);
+          ctx.moveTo(5, -25);
+          ctx.lineTo(raisingCup ? 11 : 15, raisingCup ? -48 : -12);
+          ctx.stroke();
+          ctx.fillStyle = "#d49a72";
+          ctx.beginPath();
+          ctx.arc(0, -40, 8, 0, TWO_PI);
+          ctx.fill();
+          ctx.fillStyle = "#34463e";
+          ctx.beginPath();
+          ctx.arc(0, -43, 9, Math.PI, TWO_PI);
+          ctx.fill();
+          ctx.fillStyle = "#f4dcaa";
+          ctx.fillRect(-9, -50, 16, 3);
+          if (raisingCup) {
+            ctx.fillStyle = "#f0ca63";
+            ctx.fillRect(7, -56, 8, 7);
+            ctx.fillStyle = "#fff4d8";
+            ctx.fillRect(8, -54, 6, 2);
+          }
+          ctx.strokeStyle = "#f6e8c1";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(-13, -10);
+          ctx.lineTo(-16, 0);
+          ctx.moveTo(5, -10);
+          ctx.lineTo(8, 0);
+          ctx.stroke();
+          ctx.strokeStyle = "rgba(244,231,195,.8)";
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(-44, -15);
+          ctx.lineTo(24, -15);
+          ctx.stroke();
+          ctx.fillStyle = "#f2e7cb";
+          ctx.fillRect(-44, -18, 68, 3);
+          ctx.restore();
+
+          if (hazard.phase === "warning") {
+            const pulse = 1 + Math.sin(performance.now() * 0.018) * 0.06;
+            ctx.save();
+            ctx.translate(fanX + 16, fanGround - 80);
+            ctx.scale(pulse, pulse);
+            ctx.fillStyle = "rgba(255,244,215,.94)";
+            ctx.beginPath();
+            ctx.arc(0, 0, 13, 0, TWO_PI);
+            ctx.fill();
+            ctx.fillStyle = "#a84932";
+            ctx.font = "900 17px 'DM Mono', monospace";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText("!", 0, 1);
+            ctx.restore();
+          }
+
+          if (hazard.phase === "thrown") {
+            ctx.save();
+            ctx.strokeStyle = "rgba(255,221,129,.45)";
+            ctx.lineWidth = 2;
+            ctx.setLineDash([5, 6]);
+            ctx.beginPath();
+            ctx.moveTo(hazard.cupStartX, hazard.cupStartY);
+            ctx.quadraticCurveTo(
+              (hazard.cupStartX + hazard.landingX) / 2,
+              Math.min(hazard.cupStartY, hazard.landingY) - 105,
+              hazard.landingX,
+              hazard.landingY,
+            );
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.translate(hazard.cupX, hazard.cupY);
+            ctx.rotate(hazard.throwElapsed * 9);
+            ctx.fillStyle = "#f2c65d";
+            ctx.fillRect(-5, -5, 10, 10);
+            ctx.fillStyle = "#fff2cc";
+            ctx.fillRect(-4, -6, 7, 3);
+            ctx.strokeStyle = "#fff0ce";
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(-5, -5, 10, 10);
+            ctx.restore();
+          }
+
+          if (hazard.phase === "puddle" && hazard.puddleRemaining > 0) {
+            const puddleZone = game.zones.find(
+              (zone) => hazard.landingX >= zone.start && hazard.landingX <= zone.end,
+            );
+            if (!puddleZone) continue;
+            const puddleGround = this.zoneHeight(puddleZone, hazard.landingX);
+            ctx.save();
+            ctx.translate(hazard.landingX, puddleGround - 2);
+            ctx.fillStyle = "rgba(202,151,47,.34)";
+            ctx.beginPath();
+            ctx.ellipse(0, 0, 94, 10, 0, 0, TWO_PI);
+            ctx.fill();
+            ctx.fillStyle = "rgba(235,190,75,.78)";
+            ctx.beginPath();
+            ctx.ellipse(0, -2, 88, 6, 0, 0, TWO_PI);
+            ctx.fill();
+            ctx.fillStyle = "rgba(255,245,206,.92)";
+            for (const [index, offset] of [-53, -28, 4, 36, 61].entries()) {
+              const bubbleY = -5 - Math.sin(performance.now() * 0.006 + index) * 2;
+              ctx.beginPath();
+              ctx.arc(offset, bubbleY, index % 2 === 0 ? 2.5 : 1.7, 0, TWO_PI);
+              ctx.fill();
+            }
+            ctx.restore();
+  }
+      }
+    }
+
   private drawStartAndFinish(game: GameSnapshot): void {
     const ctx = this.context;
     if (game.cameraX < 300) {
@@ -1423,6 +1563,37 @@ export class Renderer {
         if ((x * 3 + y * 7) % 5 === 0) ctx.fillRect(x, y, 1, 1);
       }
     }
+  }
+
+  private drawBeerSplash(game: GameSnapshot): void {
+        if (game.beerSplashRemaining <= 0) return;
+        const ctx = this.context;
+        const alpha = 0.24 * Math.min(1, game.beerSplashRemaining / 0.4);
+        const edgeSize = Math.min(125, this.width * 0.18, this.height * 0.22);
+        const gradients = [
+          [0, 0, 0, edgeSize],
+          [0, this.height, 0, this.height - edgeSize],
+          [0, 0, edgeSize, 0],
+          [this.width, 0, this.width - edgeSize, 0],
+        ];
+        for (const [x0, y0, x1, y1] of gradients) {
+          const gradient = ctx.createLinearGradient(x0!, y0!, x1!, y1!);
+          gradient.addColorStop(0, `rgba(218,169,74,${alpha})`);
+          gradient.addColorStop(1, "rgba(218,169,74,0)");
+          ctx.fillStyle = gradient;
+          ctx.fillRect(0, 0, this.width, this.height);
+        }
+        ctx.fillStyle = `rgba(255,245,216,${alpha * 0.9})`;
+        for (const [index, point] of [
+          [18, 22],
+          [this.width - 26, 34],
+          [22, this.height - 28],
+          [this.width - 30, this.height - 22],
+        ].entries()) {
+          ctx.beginPath();
+          ctx.arc(point[0]!, point[1]!, 3 + index % 2, 0, TWO_PI);
+          ctx.fill();
+        }
   }
 
   private sampleZone(
